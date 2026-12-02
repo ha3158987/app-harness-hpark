@@ -4,7 +4,7 @@ title: INTEGRATION — 프론트엔드 통합 가이드
 category: 앱추가
 audience: 개발자
 status: active
-updated: 2026-10-08
+updated: 2026-12-01
 ---
 
 # INTEGRATION — 프론트엔드 통합 가이드
@@ -64,6 +64,7 @@ SNS 버튼 무반응.) `AppBridge` 자체 메서드(`getConfig`·`blockCapture`�
 | `secureSet`·`secureGet` · `authenticate` | `@aparajita/capacitor-secure-storage` · `@aparajita/capacitor-biometric-auth` |
 | `scheduleNotification` · `copyToClipboard` · `getNetworkStatus` · `takePhoto` · `getLocation` | `@capacitor/local-notifications` · `@capacitor/clipboard` · `@capacitor/network` · `@capacitor/camera` · `@capacitor/geolocation` |
 | `requestTracking`(iOS) · Remote Config | `capacitor-plugin-app-tracking-transparency` · `@capacitor-firebase/remote-config` |
+| `sqliteOpen`·`sqliteExecute`·`sqliteQuery`·`sqliteTransaction`·`sqliteClose` | `@capacitor-community/sqlite` |
 
 - 버전은 셸(`build/<slug>/package.json`)과 **같은 메이저**(Capacitor 8)로 맞춘다.
 - 웹 빌드만 신경 쓰는 번들러 설정이 이 패키지들을 통째로 제외하는 실수가 가장 흔하다. 제외는 **설치하지 않은 것만**
@@ -86,6 +87,7 @@ SNS 버튼 무반응.) `AppBridge` 자체 메서드(`getConfig`·`blockCapture`�
 | 기기/네트워크/키보드 | `getDeviceInfo()`, `getNetworkStatus()`, `onNetworkChange(fn)`, `onKeyboard(fn)` |
 | 스토어 나라 | `getStoreCountry()` → `'KR'`·`'US'`·`'JP'` … (ISO 3166-1 alpha-2) 또는 `null`. 앱을 받은 스토어 계정의 나라(iOS storefront · Android Play 결제 나라) — 기기 위치·언어가 아니다. 웹·옛 셸·결제 불가 기기는 `null`, 던지지 않는다. `capabilities.storeCountry` = 셸 네이티브가 지원(`1.5.0-beta.6`+ 로 빌드한 앱). **Android 는 IAP 상품이 있는 앱만** — Play Billing 은 IAP 플러그인이 넣고 브릿지는 넣지 않으므로(IAP 없는 앱에 Billing·BILLING 권한이 붙지 않는다) 그 밖의 앱은 capability `false` · `null`. 모를 때의 처리는 웹이 정한다 |
 | 저장 | `secureSet/Get/Remove`(민감), `setPref/getPref/removePref`(일반) |
+| 기기 SQLite (`features.sqlite`) | `sqliteOpen(name,{version})` → `{ok}` 또는 `{ok:false,reason}`(던지지 않음 — `not-native`·`disabled`·`invalid-name`·`unavailable`·`failed`) · `sqliteExecute(name,sql,params)` → `{changes,lastId}` · `sqliteQuery(name,sql,params)` → 행 배열 · `sqliteTransaction(name,[{sql,params}])`(전부 아니면 전무) · `sqliteClose(name)`. `capabilities.sqlite` 는 **네이티브 앱만** true. 열지 않았거나 미지원이면 execute/query/transaction 은 `code` 붙은 Error 를 던진다 — 빈 결과로 꾸미지 않는다. 브라우저용 저장소는 웹이 따로 둔다 |
 | 카메라/위치/햅틱/클립보드 | `takePhoto()`, `getLocation()`, `haptic()`, `copyToClipboard()`, `readClipboard()` |
 | 마케팅/분석 | `initMarketing()`, `track(event,params)`, `setUser(id,traits)`, `requestTracking()`(iOS ATT) |
 | 백버튼/에러 | `onBackButton(fn)`, `reportError(e)` |

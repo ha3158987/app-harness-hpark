@@ -2,7 +2,7 @@
 // README.md "4. app.config.json 스키마" 가 단일 진실 공급원. 여기서 그 스키마를 강제한다.
 
 import { readFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, isAbsolute, resolve } from 'node:path';
 import { normalizeLocales, normalizeLocalized, IOS_USAGE_KEYS } from './i18n.mjs';
 
 const APP_ID_RE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/; // 역도메인, 각 세그먼트는 글자로 시작
@@ -294,6 +294,12 @@ export function loadConfig(repoRoot, slug) {
         '둘 다 true 여야 원격 설정을 읽을 수 있다.');
     }
   }
+  // features.sqlite — 기기 SQLite(@capacitor-community/sqlite). **DEFAULT_FEATURES 에 넣지 않는다** —
+  //   기본값을 넣으면 features 가 그대로 runtimeConfig(app-config.json)로 나가 기존 앱 산출물이 바뀐다.
+  //   선언한 앱만 키를 갖고, 브릿지는 없으면 false 로 읽는다.
+  if (features.sqlite !== undefined && typeof features.sqlite !== 'boolean') {
+    err(slug, `features.sqlite 는 boolean (받음: ${JSON.stringify(features.sqlite)})`);
+  }
   if (typeof features.pushConversation !== 'boolean') {
     err(slug, `features.pushConversation 은 boolean (받음: ${JSON.stringify(features.pushConversation)})`);
   }
@@ -351,6 +357,33 @@ export function loadConfig(repoRoot, slug) {
     }
     appLinkDomains = [...new Set(rawAppLinks)];
   }
+
+  // web — 웹을 어디서 가져오나(선택 블록, 2026-12-01).
+  //   source: 'remote'(기본) = server.url 로 배포된 startUrl 을 원격 로드. 종전 동작 그대로.
+  //           'bundled'      = 웹 빌드 결과물을 앱 안(www)에 넣어 로컬에서 띄운다. server.url 없음 → 오프라인 기본.
+  //   bundleDir: bundled 일 때 웹 빌드 폴더(index.html 이 있는 곳). apps/<slug>/ 기준 상대경로 또는 절대경로.
+  //     폴더 존재·index.html 확인은 generate-app 이 한다 — doctor·테스트가 웹 빌드 없이도 config 를 읽을 수 있게.
+  //   네이티브 생성 전용이라 runtimeConfig 에 넣지 않는다(기존 앱의 app-config.json 이 바뀌지 않게).
+  const rawWeb = raw.web ?? {};
+  if (typeof rawWeb !== 'object' || Array.isArray(rawWeb)) {
+    err(slug, 'web 은 객체여야 함 — { "source": "remote" | "bundled", "bundleDir": "…" }');
+  }
+  const webSource = rawWeb.source ?? 'remote';
+  if (!['remote', 'bundled'].includes(webSource)) {
+    err(slug, `web.source 는 "remote" | "bundled" (받음: ${JSON.stringify(webSource)})`);
+  }
+  let webBundleDir = null;
+  if (webSource === 'bundled') {
+    if (typeof rawWeb.bundleDir !== 'string' || rawWeb.bundleDir.trim() === '') {
+      err(slug, 'web.source="bundled" 인데 web.bundleDir 가 없음 — 웹 빌드 폴더(index.html 이 있는 곳)를 ' +
+        'apps/<slug>/ 기준 상대경로나 절대경로로 적는다 (예: "../../../weddingstep-web/dist")');
+    }
+    webBundleDir = isAbsolute(rawWeb.bundleDir) ? rawWeb.bundleDir : resolve(appDir, rawWeb.bundleDir);
+  } else if (rawWeb.bundleDir != null) {
+    err(slug, 'web.bundleDir 는 web.source="bundled" 일 때만 쓴다 — remote 앱은 startUrl 을 원격 로드한다 ' +
+      '(선언만 하고 조용히 무시되는 것을 막는다).');
+  }
+  const web = { source: webSource, bundleDir: webBundleDir };
 
   const assets = {
     icon: raw.assets?.icon ?? 'icon.png',
@@ -482,6 +515,8 @@ export function loadConfig(repoRoot, slug) {
     // 앱 링크 호스트 명시 목록(null = 미지정 → allowedDomains 전체, 하위호환). 네이티브 생성 전용 —
     // runtimeConfig 에 넣지 않는다(웹이 쓸 일이 없고, 기존 앱의 app-config.json 이 바뀌지 않게).
     appLinkDomains,
+    // 웹 출처(remote | bundled) + bundled 웹 빌드 절대경로. 네이티브 생성 전용 — runtimeConfig 에 넣지 않는다.
+    web,
     // 로케일 선언 + 언어별 원본. 기존 필드는 전부 문자열(기본 로케일 값)로 유지되므로
     // runtimeConfig·브릿지·capacitor.config 는 이 블록을 몰라도 그대로 동작한다.
     locales,
