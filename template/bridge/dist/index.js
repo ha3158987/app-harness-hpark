@@ -1612,10 +1612,29 @@ class AppBridgeImpl {
     return items;
   }
 
+  /**
+   * 알림 권한. 푸시를 켠 앱은 푸시 플러그인(receive)으로, 로컬 알림만 켠 앱은 로컬 알림 플러그인(display)으로 본다.
+   * OS 권한은 하나라 어느 쪽이든 같은 답이다. 로컬 알림만 쓰는 앱엔 푸시 플러그인이 없어서,
+   * 예전처럼 늘 푸시로 물으면 'unknown' 만 돌아왔다.
+   */
+  async _notificationPermission(request) {
+    const caps = this.capabilities || {};
+    if (!caps.push && caps.localNotification) {
+      const { LocalNotifications } = await this._loadLocalNotifications();
+      return (await (request ? LocalNotifications.requestPermissions() : LocalNotifications.checkPermissions())).display;
+    }
+    const { PushNotifications } = await this._loadPushNotifications();
+    return (await (request ? PushNotifications.requestPermissions() : PushNotifications.checkPermissions())).receive;
+  }
+
+  /** 테스트가 가짜로 바꿔 끼우는 자리. */
+  _loadLocalNotifications() { return import('@capacitor/local-notifications'); }
+  _loadPushNotifications() { return import('@capacitor/push-notifications'); }
+
   async permissionStatus(type) {
     if (!this.isNative) return 'unsupported';
     try {
-      if (type === 'notifications') { const { PushNotifications } = await import('@capacitor/push-notifications'); return (await PushNotifications.checkPermissions()).receive; }
+      if (type === 'notifications') return await this._notificationPermission(false);
       if (type === 'location') { const { Geolocation } = await import('@capacitor/geolocation'); return (await Geolocation.checkPermissions()).location; }
       if (type === 'camera') { const { Camera } = await import('@capacitor/camera'); return (await Camera.checkPermissions()).camera; }
     } catch { /* 미설치 */ }
@@ -1626,7 +1645,7 @@ class AppBridgeImpl {
   async requestPermission(type) {
     if (!this.isNative) return 'unsupported';
     try {
-      if (type === 'notifications') { const { PushNotifications } = await import('@capacitor/push-notifications'); return (await PushNotifications.requestPermissions()).receive; }
+      if (type === 'notifications') return await this._notificationPermission(true);
       if (type === 'location') { const { Geolocation } = await import('@capacitor/geolocation'); return (await Geolocation.requestPermissions()).location; }
       if (type === 'camera') { const { Camera } = await import('@capacitor/camera'); return (await Camera.requestPermissions()).camera; }
     } catch { /* 미설치 */ }

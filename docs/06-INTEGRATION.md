@@ -60,7 +60,7 @@ SNS 버튼 무반응.) `AppBridge` 자체 메서드(`getConfig`·`blockCapture`�
 | `openExternal`(인앱 브라우저) · `closeInAppBrowser` · `onBrowserClosed` · 브로커 로그인 | `@capacitor/browser` (+ `system:true` 는 `@capacitor/app-launcher`) |
 | `share` · `haptic` · `onKeyboard` · `getDeviceInfo` | `@capacitor/share` · `@capacitor/haptics` · `@capacitor/keyboard` · `@capacitor/device` |
 | `setPref`·`getPref`·`removePref` · `rememberLastLogin`·`getLastLogin` | `@capacitor/preferences` |
-| `registerPush` · `permissionStatus('notifications')` | `@capacitor/push-notifications` (+ iOS 토큰 `@capacitor-community/fcm`) |
+| `registerPush` · `permissionStatus('notifications')` | `@capacitor/push-notifications` (+ iOS 토큰 `@capacitor-community/fcm`). 푸시 없이 `localNotification` 만 켠 앱의 알림 권한은 `@capacitor/local-notifications` 로 묻는다(1.5.0-beta.7~) |
 | `secureSet`·`secureGet` · `authenticate` | `@aparajita/capacitor-secure-storage` · `@aparajita/capacitor-biometric-auth` |
 | `scheduleNotification` · `copyToClipboard` · `getNetworkStatus` · `takePhoto` · `getLocation` | `@capacitor/local-notifications` · `@capacitor/clipboard` · `@capacitor/network` · `@capacitor/camera` · `@capacitor/geolocation` |
 | `requestTracking`(iOS) · Remote Config | `capacitor-plugin-app-tracking-transparency` · `@capacitor-firebase/remote-config` |
