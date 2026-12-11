@@ -49,7 +49,20 @@ function deriveCapabilities(features) {
     // 스토어 나라(getStoreCountry). config 가 아니라 **셸 네이티브**가 정한다 — ready() 가 네이티브 메서드 목록을 보고 채운다
     // (Android 는 IAP 앱만 — _storeCountryCapability 주석).
     storeCountry: false,
+    // 기기 SQLite(sqlite* 메서드). features.sqlite 로 켜고, ready() 가 네이티브일 때만 남긴다(브라우저는 미지원).
+    sqlite: flag(f.sqlite),
   };
+}
+
+// SQLite DB 이름 — 플러그인이 파일 이름으로 쓰므로 경로 문자·확장자 없이 영숫자·_·- 만 받는다.
+const SQLITE_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+// SQLite 를 쓸 수 없을 때 던지는 오류. 쿼리 결과를 빈 배열로 꾸며 돌려주지 않는다 — 데이터 원본이 기기 DB 인
+// 앱에서 "조용히 빈 결과"는 데이터가 사라진 것처럼 보이고, 그 위에 쓴 변경은 어디에도 저장되지 않는다.
+function sqliteError(code, message) {
+  const e = new Error(`[AppBridge] sqlite: ${message}`);
+  e.code = code;
+  return e;
 }
 
 // 스토어 나라 조회 상한. 네이티브가 스스로 5초 상한을 두고, 이건 그 위의 안전망이다 —
@@ -111,6 +124,7 @@ const CAP_METHOD = {
   att: 'requestTracking',
   viewer: 'setBrightness',
   storeCountry: 'getStoreCountry',
+  sqlite: 'sqliteOpen',
 };
 
 class AppBridgeImpl {
@@ -144,6 +158,10 @@ class AppBridgeImpl {
     this._storeCountry = null;
     this._storeCountryPending = null;
     this._storeCountryTimeoutMs = STORE_COUNTRY_TIMEOUT_MS; // 테스트가 줄인다
+    // SQLite: 플러그인 연결 관리자 1개 + 열린 DB(이름 → 연결). 진행 중인 open 은 이름별로 합친다.
+    this._sqliteConn = null;
+    this._sqliteDbs = new Map();
+    this._sqliteOpening = new Map();
   }
 
   ready() {
@@ -159,6 +177,8 @@ class AppBridgeImpl {
           const attOn = !!(cfg && cfg.tracking && cfg.tracking.att && cfg.tracking.att.enabled);
           this.capabilities.att = attOn && this.platform === 'ios';
           this.capabilities.storeCountry = this._storeCountryCapability();
+          // SQLite 는 네이티브 플러그인이 있어야 한다 — 브라우저(웹 폴백)에서는 config 가 켜져 있어도 false.
+          this.capabilities.sqlite = !!(this.capabilities.sqlite && this.isNative);
           this._validateCapabilities();
           this.initMonitoring().catch(() => {}); // 크래시 리포트 가능한 한 일찍
           this._autoInit();
@@ -724,6 +744,110 @@ class AppBridgeImpl {
       } catch { /* 폴백 */ }
     }
     try { localStorage.removeItem(`__sec_${key}`); return true; } catch { return false; }
+  }
+
+  // ── 기기 SQLite (@capacitor-community/sqlite) ─────────────────────────
+  // 데이터 원본을 기기에 두는 오프라인 우선 앱용 최소 API. 켜기: features.sqlite=true (셸 재빌드 필요) +
+  // 웹 레포에 @capacitor-community/sqlite 설치(동적 import 가 웹 번들 안에서 풀려야 한다 — docs/06 §1b).
+  // 브라우저·기능 꺼짐·플러그인 없음: sqliteOpen 은 { ok:false, reason } 을 돌려주고(던지지 않음),
+  // 나머지는 code 가 붙은 Error 를 던진다 — 빈 결과로 꾸미지 않는다(sqliteError 주석).
+  // 암호화(SQLCipher)는 쓰지 않는다. 동기화로 내보낼 데이터의 암호화는 웹(앱 로직)의 몫이다.
+
+  // 플러그인 모듈 로딩. 테스트가 갈아끼운다(다른 _ 메서드와 같은 규약).
+  async _loadSqlite() {
+    return import('@capacitor-community/sqlite');
+  }
+
+  async _sqliteConnection() {
+    if (!this._sqliteConn) {
+      const { CapacitorSQLite, SQLiteConnection } = await this._loadSqlite();
+      this._sqliteConn = new SQLiteConnection(CapacitorSQLite);
+    }
+    return this._sqliteConn;
+  }
+
+  /**
+   * DB 를 연다(없으면 만든다). 같은 이름을 다시 열면 이미 열린 연결을 쓴다(멱등).
+   * @returns {{ok:true}|{ok:false, reason:'not-native'|'disabled'|'invalid-name'|'unavailable'|'failed', message?:string}}
+   */
+  async sqliteOpen(name, opts = {}) {
+    if (!this.isNative) return { ok: false, reason: 'not-native' };
+    await this.ready();
+    if (!this.capabilities.sqlite) return { ok: false, reason: 'disabled' };
+    if (typeof name !== 'string' || !SQLITE_NAME_RE.test(name)) return { ok: false, reason: 'invalid-name' };
+    if (this._sqliteDbs.has(name)) return { ok: true };
+    if (!this._sqliteOpening.has(name)) {
+      const p = (async () => {
+        let conn;
+        try { conn = await this._sqliteConnection(); }
+        catch { return { ok: false, reason: 'unavailable' }; } // 웹 번들에 플러그인 JS 없음
+        try {
+          const version = Number.isInteger(opts.version) && opts.version > 0 ? opts.version : 1;
+          // 웹뷰 리로드 뒤에는 JS 쪽 상태만 사라지고 네이티브 연결은 남는다 — 정합성을 맞춘 뒤 재사용한다.
+          await conn.checkConnectionsConsistency().catch(() => {});
+          const exists = (await conn.isConnection(name, false)).result;
+          const db = exists
+            ? await conn.retrieveConnection(name, false)
+            : await conn.createConnection(name, false, 'no-encryption', version, false);
+          await db.open();
+          this._sqliteDbs.set(name, db);
+          return { ok: true };
+        } catch (e) {
+          return { ok: false, reason: 'failed', message: (e && e.message) || String(e) };
+        }
+      })().finally(() => this._sqliteOpening.delete(name));
+      this._sqliteOpening.set(name, p);
+    }
+    return this._sqliteOpening.get(name);
+  }
+
+  _sqliteDb(name) {
+    if (!this.isNative || !this.capabilities.sqlite) {
+      throw sqliteError('unavailable', '이 환경에서는 SQLite 를 쓸 수 없다(브라우저이거나 features.sqlite 꺼짐) — capabilities.sqlite 를 먼저 확인하라.');
+    }
+    const db = this._sqliteDbs.get(name);
+    if (!db) throw sqliteError('not-open', `"${name}" 이 열려 있지 않다 — sqliteOpen 을 먼저 부르고 ok 를 확인하라.`);
+    return db;
+  }
+
+  /** 쓰기 문(INSERT/UPDATE/DELETE/DDL) 1개. 자체 트랜잭션으로 실행된다. → { changes, lastId } */
+  async sqliteExecute(name, sql, params = []) {
+    const db = this._sqliteDb(name);
+    const r = await db.run(sql, params);
+    const c = (r && r.changes) || {};
+    return { changes: c.changes ?? 0, lastId: c.lastId ?? null };
+  }
+
+  /** 읽기(SELECT). → 행 객체 배열 */
+  async sqliteQuery(name, sql, params = []) {
+    const db = this._sqliteDb(name);
+    const r = await db.query(sql, params);
+    return (r && r.values) || [];
+  }
+
+  /**
+   * 여러 쓰기 문을 한 트랜잭션으로 — 하나라도 실패하면 전부 롤백된다(던진다).
+   * @param {Array<{sql:string, params?:unknown[]}>} statements
+   * → { changes }
+   */
+  async sqliteTransaction(name, statements) {
+    const db = this._sqliteDb(name);
+    if (!Array.isArray(statements) || statements.length === 0
+      || statements.some((s) => !s || typeof s.sql !== 'string')) {
+      throw sqliteError('invalid-argument', 'statements 는 { sql, params? } 의 비어 있지 않은 배열이어야 한다.');
+    }
+    const r = await db.executeTransaction(statements.map((s) => ({ statement: s.sql, values: s.params || [] })));
+    const c = (r && r.changes) || {};
+    return { changes: c.changes ?? 0 };
+  }
+
+  /** DB 를 닫는다. 열려 있지 않으면 no-op. */
+  async sqliteClose(name) {
+    const db = this._sqliteDbs.get(name);
+    if (!db) return;
+    this._sqliteDbs.delete(name);
+    try { await db.close(); } catch { /* 이미 닫힘 */ }
+    try { await (await this._sqliteConnection()).closeConnection(name, false); } catch { /* 이미 해제 */ }
   }
 
   // ── 일반 환경설정 저장 (비암호화, base 플러그인) ────────────────────────
@@ -1488,10 +1612,29 @@ class AppBridgeImpl {
     return items;
   }
 
+  /**
+   * 알림 권한. 푸시를 켠 앱은 푸시 플러그인(receive)으로, 로컬 알림만 켠 앱은 로컬 알림 플러그인(display)으로 본다.
+   * OS 권한은 하나라 어느 쪽이든 같은 답이다. 로컬 알림만 쓰는 앱엔 푸시 플러그인이 없어서,
+   * 예전처럼 늘 푸시로 물으면 'unknown' 만 돌아왔다.
+   */
+  async _notificationPermission(request) {
+    const caps = this.capabilities || {};
+    if (!caps.push && caps.localNotification) {
+      const { LocalNotifications } = await this._loadLocalNotifications();
+      return (await (request ? LocalNotifications.requestPermissions() : LocalNotifications.checkPermissions())).display;
+    }
+    const { PushNotifications } = await this._loadPushNotifications();
+    return (await (request ? PushNotifications.requestPermissions() : PushNotifications.checkPermissions())).receive;
+  }
+
+  /** 테스트가 가짜로 바꿔 끼우는 자리. */
+  _loadLocalNotifications() { return import('@capacitor/local-notifications'); }
+  _loadPushNotifications() { return import('@capacitor/push-notifications'); }
+
   async permissionStatus(type) {
     if (!this.isNative) return 'unsupported';
     try {
-      if (type === 'notifications') { const { PushNotifications } = await import('@capacitor/push-notifications'); return (await PushNotifications.checkPermissions()).receive; }
+      if (type === 'notifications') return await this._notificationPermission(false);
       if (type === 'location') { const { Geolocation } = await import('@capacitor/geolocation'); return (await Geolocation.checkPermissions()).location; }
       if (type === 'camera') { const { Camera } = await import('@capacitor/camera'); return (await Camera.checkPermissions()).camera; }
     } catch { /* 미설치 */ }
@@ -1502,7 +1645,7 @@ class AppBridgeImpl {
   async requestPermission(type) {
     if (!this.isNative) return 'unsupported';
     try {
-      if (type === 'notifications') { const { PushNotifications } = await import('@capacitor/push-notifications'); return (await PushNotifications.requestPermissions()).receive; }
+      if (type === 'notifications') return await this._notificationPermission(true);
       if (type === 'location') { const { Geolocation } = await import('@capacitor/geolocation'); return (await Geolocation.requestPermissions()).location; }
       if (type === 'camera') { const { Camera } = await import('@capacitor/camera'); return (await Camera.requestPermissions()).camera; }
     } catch { /* 미설치 */ }

@@ -28,7 +28,16 @@ export interface AppCapabilities {
    * false 여도 `getStoreCountry()` 는 던지지 않고 null 을 준다.
    */
   storeCountry: boolean;
+  /** 기기 SQLite(`sqlite*`). config.features.sqlite 이고 네이티브 앱일 때만 true. 브라우저는 false. */
+  sqlite: boolean;
 }
+
+/** `sqliteOpen` 결과. ok:false 면 다른 sqlite* 메서드는 던진다. */
+export type SqliteOpenResult =
+  | { ok: true }
+  | { ok: false; reason: 'not-native' | 'disabled' | 'invalid-name' | 'unavailable' | 'failed'; message?: string };
+/** `sqliteTransaction` 의 문 1개. */
+export interface SqliteStatement { sql: string; params?: unknown[] }
 
 export type TrackingStatus =
   | 'authorized' | 'denied' | 'restricted' | 'notDetermined'
@@ -177,6 +186,22 @@ export interface AppBridgeSDK {
   secureSet(key: string, value: unknown): Promise<boolean>;
   secureGet(key: string): Promise<unknown>;
   secureRemove(key: string): Promise<boolean>;
+
+  /**
+   * 기기 SQLite(@capacitor-community/sqlite). `capabilities.sqlite` 가 true 일 때만 동작한다.
+   * DB 이름은 영숫자·`_`·`-` 1~64자. 같은 이름을 다시 열면 기존 연결을 쓴다. 암호화하지 않는다.
+   * 열지 않은 DB·미지원 환경에서 execute/query/transaction 은 `code`('unavailable'|'not-open'|'invalid-argument')
+   * 가 붙은 Error 를 던진다 — 빈 결과로 꾸미지 않는다.
+   */
+  sqliteOpen(name: string, opts?: { version?: number }): Promise<SqliteOpenResult>;
+  /** 쓰기 문 1개(자체 트랜잭션). */
+  sqliteExecute(name: string, sql: string, params?: unknown[]): Promise<{ changes: number; lastId: number | null }>;
+  /** 읽기. 행 객체 배열. */
+  sqliteQuery<T = Record<string, unknown>>(name: string, sql: string, params?: unknown[]): Promise<T[]>;
+  /** 여러 쓰기 문을 한 트랜잭션으로 — 하나라도 실패하면 전부 롤백되고 던진다. */
+  sqliteTransaction(name: string, statements: SqliteStatement[]): Promise<{ changes: number }>;
+  /** DB 를 닫는다. 열려 있지 않으면 no-op. */
+  sqliteClose(name: string): Promise<void>;
 
   /** 일반 환경설정 저장(비암호화). 민감 데이터는 secure* 사용. */
   setPref(key: string, value: unknown): Promise<void>;
