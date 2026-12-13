@@ -287,6 +287,10 @@ flowchart TB
     쓰는 서비스 대표 https 주소다. `allowNavigation` 은 그대로 적용된다.
   - **웹 변경 = 앱 재빌드·재배포**다(원격 앱의 "웹만 배포하면 즉시 반영"이 없다). OTA 가 필요하면 18 의 OTA 행.
   - `--local <url>` 은 bundled 앱에서도 dev 서버를 원격 로드한다(라이브 개발 — 번들 복사 생략).
+- `urlSchemes`(선택, 문자열 배열): 앱 전용 커스텀 URL 스킴. 예: `["weddingstep"]` → `weddingstep://…` 로 앱이 열리고 웹은
+  `AppBridge.onDeepLink` 로 받는다(웹 번들에 `@capacitor/app` 필요). iOS `CFBundleURLTypes`·Android intent-filter 에 더하기만 하므로
+  비면 산출물이 그대로다. OAuth 복귀 스킴(= appId)과 따로 등록되고, 유니버설/앱 링크와 달리 엔타이틀먼트·도메인 증명이 필요 없다.
+  `http`·`tel` 같은 시스템 스킴과 appId 는 받지 않는다 — 정본 `scripts/lib/url-schemes.mjs`.
   - 네이티브 생성 전용이라 `runtimeConfig`(웹에 나가는 app-config.json)에 넣지 않는다.
 - `features.sqlite`(선택 boolean, 2026-12-01): 기기 SQLite. 켜면 셸에 `@capacitor-community/sqlite` 를 넣고
   capacitor.config 에 `CapacitorSQLite`(iOS DB 위치 `Library/CapacitorDatabase` — 파일 앱·iCloud 백업 대상인
