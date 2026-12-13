@@ -1,6 +1,7 @@
 // app.config.json 로딩 + 검증 + 정규화.
 // README.md "4. app.config.json 스키마" 가 단일 진실 공급원. 여기서 그 스키마를 강제한다.
 
+import { urlSchemeProblems } from './url-schemes.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, isAbsolute, resolve } from 'node:path';
 import { normalizeLocales, normalizeLocalized, IOS_USAGE_KEYS } from './i18n.mjs';
@@ -385,6 +386,11 @@ export function loadConfig(repoRoot, slug) {
   }
   const web = { source: webSource, bundleDir: webBundleDir };
 
+  // urlSchemes — 앱 전용 커스텀 URL 스킴(선택, 2026-12-13). 예: ["weddingstep"] → weddingstep://… 로 앱이 열린다.
+  //   OAuth 복귀 스킴(appId)과 별개. 엔타이틀먼트가 필요 없다. 네이티브 생성 전용 — runtimeConfig 에 넣지 않는다.
+  for (const p of urlSchemeProblems(raw.urlSchemes, raw.appId)) err(slug, p);
+  const urlSchemes = [...new Set(raw.urlSchemes ?? [])];
+
   const assets = {
     icon: raw.assets?.icon ?? 'icon.png',
     splash: raw.assets?.splash ?? 'splash.png',
@@ -517,6 +523,8 @@ export function loadConfig(repoRoot, slug) {
     appLinkDomains,
     // 웹 출처(remote | bundled) + bundled 웹 빌드 절대경로. 네이티브 생성 전용 — runtimeConfig 에 넣지 않는다.
     web,
+    // 앱 전용 커스텀 URL 스킴(lib/url-schemes.mjs). 네이티브 생성 전용.
+    urlSchemes,
     // 로케일 선언 + 언어별 원본. 기존 필드는 전부 문자열(기본 로케일 값)로 유지되므로
     // runtimeConfig·브릿지·capacitor.config 는 이 블록을 몰라도 그대로 동작한다.
     locales,

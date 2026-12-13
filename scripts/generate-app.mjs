@@ -21,6 +21,7 @@ import { loadConfig, runtimeConfig, WIRED_PROVIDERS } from './lib/config.mjs';
 import { LOCALES, resolveLocalized, baseLocaleOf } from './lib/i18n.mjs';
 import { appResourcesFilesAnchor, stripLprojRefs, rewriteKnownRegions } from './lib/pbxproj.mjs';
 import { authSetup, needsOAuthReturnScheme, usesNativeApple } from './lib/auth-setup.mjs';
+import { manifestWithUrlSchemes, plistWithUrlSchemes } from './lib/url-schemes.mjs';
 import {
   appLinkHosts, appLinkWarnings, hasExplicitAppLinks, wellKnownHosts,
   patchAndroidDeepLinks, patchIosDeepLinks,
@@ -1389,6 +1390,19 @@ function patchAndroidAuthScheme(buildDir, cfg) {
   log.ok(`AndroidManifest: OAuth URL scheme "${scheme}://"`);
 }
 
+function patchUrlSchemes(buildDir, schemes) {
+  const plistFile = join(buildDir, 'ios', 'App', 'App', 'Info.plist');
+  if (existsSync(plistFile)) {
+    writeFileSync(plistFile, plistWithUrlSchemes(readFileSync(plistFile, 'utf8'), schemes));
+    log.ok(`iOS Info.plist: URL scheme ${schemes.join(', ')}`);
+  }
+  const manifest = join(buildDir, 'android', 'app', 'src', 'main', 'AndroidManifest.xml');
+  if (existsSync(manifest)) {
+    writeFileSync(manifest, manifestWithUrlSchemes(readFileSync(manifest, 'utf8'), schemes));
+    log.ok(`AndroidManifest: URL scheme ${schemes.join(', ')}`);
+  }
+}
+
 function patchIosAuthScheme(buildDir, cfg) {
   const plistFile = join(buildDir, 'ios', 'App', 'App', 'Info.plist');
   if (!existsSync(plistFile)) return;
@@ -2572,6 +2586,12 @@ function main() {
       patchIosAuthScheme(buildDir, cfg);
     }
     if (needsAppleNative) patchIosAppleEntitlement(buildDir, cfg);
+  }
+
+  // 7c-2) 앱 전용 커스텀 URL 스킴(config.urlSchemes). OAuth 스킴 뒤에 더하기만 한다 — 비면 아무것도 안 바꾼다.
+  if (cfg.urlSchemes.length) {
+    log.step(`커스텀 URL 스킴 (${cfg.urlSchemes.map((s) => `${s}://`).join(', ')})`);
+    patchUrlSchemes(buildDir, cfg.urlSchemes);
   }
 
   // 7d) iOS 엔타이틀먼트를 Xcode 프로젝트에 연결(App.entitlements 있을 때만)
