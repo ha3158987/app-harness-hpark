@@ -4,7 +4,7 @@ title: GUIDE — Appharness 마스터 가이드
 category: 시작
 audience: 전체
 status: active
-updated: 2026-10-08
+updated: 2026-12-01
 ---
 
 # GUIDE — Appharness 마스터 가이드
@@ -20,6 +20,7 @@ updated: 2026-10-08
 ## 0. 한 줄 정의
 여러 **웹 서비스**를 하나의 얇은 **Capacitor 네이티브 셸 + 공유 브릿지**로 감싸 iOS/Android 앱으로 찍어내는 하네스.
 앱은 `server.url` 로 **배포된 웹을 원격 로드**하고, 웹은 `@harness/bridge` 로 네이티브 기능을 호출한다. 모든 작업은 **Claude Code 스킬**로 자동화.
+(예외: `web.source: "bundled"` 앱은 웹 빌드를 앱 안에 넣어 오프라인으로 띄운다 — §6 필드 메모.)
 
 ---
 
@@ -117,6 +118,7 @@ flowchart LR
 | 강제업데이트 | `checkForceUpdate` (자동) | `features.forceUpdate` | §6 |
 | 카메라/위치/햅틱/클립보드 | `takePhoto` `getLocation` `haptic` `copyToClipboard` `readClipboard` | `features.*` | APP-FEATURES |
 | 저장 | `secureSet/Get/Remove`(민감) `setPref/getPref/removePref` | `features.secureStorage` | APP-FEATURES |
+| 기기 SQLite | `sqliteOpen` `sqliteExecute` `sqliteQuery` `sqliteTransaction` `sqliteClose` | `features.sqlite` | §6 · APP-FEATURES |
 | 기기/네트워크/키보드/복귀 | `getDeviceInfo` `getNetworkStatus` `onNetworkChange` `onKeyboard` `onResume` | — | INTEGRATION |
 | 스토어 나라 | `getStoreCountry` (앱을 받은 스토어 계정의 나라, alpha-2 · 모르면 null) | — (셸 네이티브가 정한다. Android 는 `iap` 상품이 있는 앱만) | INTEGRATION |
 | 안전영역 | `getSafeAreaInsets` | (자동) | DEVICE-SUPPORT §4b |
@@ -126,7 +128,7 @@ flowchart LR
 
 </details>
 
-**capabilities 플래그**: `push, deepLink, deferredDeepLink, biometric, share, camera, forceUpdate, secureStorage, localNotification, haptics, clipboard, geolocation, auth, iap, storeCountry`
+**capabilities 플래그**: `push, deepLink, deferredDeepLink, biometric, share, camera, forceUpdate, secureStorage, localNotification, haptics, clipboard, geolocation, auth, iap, storeCountry, sqlite`
 
 **인증/계정 지원 범위**: 이메일 + 소셜(apple/google/naver/kakao/facebook/x/threads/**line**/**discord**) — 총 10종 · 회원가입 온보딩(약관/추가정보) · 게스트→실계정 병합 · 회원탈퇴 · 생체 빠른 로그인 · 기기 등록.
 **기본 경로는 외부 인증서버 위탁**이다 — [25-AUTH-DELEGATION.md](25-AUTH-DELEGATION.md). 중앙 IdP 자체 구축(Keycloak)은 **코드에서 제거됐다**(#25) — `auth.idp` 가 남아 있는 config 는 빌드가 멈춘다.
@@ -221,6 +223,8 @@ flowchart TB
   // appName 은 로케일 맵도 된다: { "en": "Popchat", "ko-KR": "캐릭터챗" }  ↓ 다국어 문자열
   "locales": { "default": "en", "supported": ["en","ko-KR","ja-JP","zh-Hant","th-TH","id-ID","es-419","pt-BR"] },
   "startUrl": "https://aipia.co.kr",
+  // 선택 — 웹을 어디서 가져오나. 없으면 remote(종전 그대로). bundled 는 웹 빌드를 앱 안에 넣는다.
+  "web": { "source": "remote" },   // 또는 { "source": "bundled", "bundleDir": "../../../my-web/dist" }
   "version": { "name": "1.0.0", "code": 1 },
   "theme": { "primary": "#1A73E8", "statusBarStyle": "light", "background": "#FFFFFF" },
   "assets": { "icon": "icon.png", "splash": "splash.png" },
@@ -228,6 +232,7 @@ flowchart TB
     "camera": true, "forceUpdate": { "enabled": true, "minVersionUrl": "..." },
     "secureStorage": true, "localNotification": true, "haptics": true,
     "clipboard": true, "geolocation": true,
+    "sqlite": false,   // 선택 — 기기 SQLite(@capacitor-community/sqlite). 선언하지 않으면 키 자체가 없다
     "darkMode": true, "appChannelCompat": false,
     "pushPolicy": { "allowedPaths": null },
     "viewer": { "captureBlock": { "enabled": false, "paths": [] },
@@ -270,6 +275,24 @@ flowchart TB
 - `features.pushConversation`(boolean, 기본 false, 2026-10-16): iOS Communication Notifications — 푸시 data 에
   `characterId`·`characterName`·`avatarUrl`·`conversationId` 가 있으면 캐릭터 아바타 알림으로 바꾼다. `features.push` 필수,
   `firebase.fcm` 이 켜져야 동작. 상세·BE 계약: [12 §6](./12-PUSH-NOTIFICATIONS.md).
+- `web`(선택, 2026-12-01): 웹을 어디서 가져오나. **블록이 없으면 `remote` — 종전 산출물과 바이트 단위로 같다.**
+  - `source: "remote"`(기본): `server.url = startUrl` 로 배포된 웹을 원격 로드하고, `www` 는 오프라인 셸(`template/src`)이다.
+  - `source: "bundled"`: `bundleDir` 의 웹 빌드(정적 export — `index.html` 이 있는 폴더)를 `www` 에 통째로 복사하고
+    capacitor.config 에서 **`server.url` 을 뺀다** → Capacitor 가 앱 안(`https://localhost` · `capacitor://localhost`)에서
+    띄우므로 네트워크 없이 뜬다. 오프라인 셸은 넣지 않는다(index.html 이 겹친다). `www/app-config.json` 은 그대로 주입된다.
+    데이터 원본을 기기에 두는 앱(로그인 없음 · 오프라인 기본)용 — 보통 `features.sqlite` 와 같이 쓴다.
+  - `bundleDir`: `apps/<slug>/` 기준 상대경로 또는 절대경로. 폴더·`index.html` 이 없으면 generate-app 이 멈춘다
+    (웹을 먼저 빌드한다). bundled 가 아닌데 `bundleDir` 만 적으면 로딩 실패(조용히 무시되는 선언을 막는다).
+  - `startUrl` 은 bundled 에서도 **필수**다 — 로드하지는 않지만 `navigation.allowedDomains` 기본값·앱 링크 호스트에
+    쓰는 서비스 대표 https 주소다. `allowNavigation` 은 그대로 적용된다.
+  - **웹 변경 = 앱 재빌드·재배포**다(원격 앱의 "웹만 배포하면 즉시 반영"이 없다). OTA 가 필요하면 18 의 OTA 행.
+  - `--local <url>` 은 bundled 앱에서도 dev 서버를 원격 로드한다(라이브 개발 — 번들 복사 생략).
+  - 네이티브 생성 전용이라 `runtimeConfig`(웹에 나가는 app-config.json)에 넣지 않는다.
+- `features.sqlite`(선택 boolean, 2026-12-01): 기기 SQLite. 켜면 셸에 `@capacitor-community/sqlite` 를 넣고
+  capacitor.config 에 `CapacitorSQLite`(iOS DB 위치 `Library/CapacitorDatabase` — 파일 앱·iCloud 백업 대상인
+  Documents 를 피한다, 암호화 끔)를 쓴다. 브릿지 `capabilities.sqlite` 는 **네이티브 앱일 때만** true(브라우저는 미지원).
+  웹 레포에도 같은 패키지를 설치해야 한다(06 §1b). API·폴백 규칙은 [06 §2](./06-INTEGRATION.md).
+  기존 앱 산출물이 바뀌지 않도록 **기본값을 넣지 않는다** — 선언한 앱만 `features.sqlite` 키를 갖는다.
 - `features.pushPolicy.allowedPaths`: FCM data.link 의 경로 화이트리스트. null = 전허용,
   배열이면 prefix 매칭(예: `['/recommend','/detail/','/viewer']`).
 - `features.viewer.captureBlock`: 지정 경로 prefix 에서만 화면 캡쳐 차단. SPA 라우팅 자동 감지는

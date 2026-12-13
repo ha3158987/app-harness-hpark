@@ -65,6 +65,8 @@ const FEATURE_PLUGINS = {
   // 재배포 없이 셸 재빌드만으로 켜진다. Android RECORD_AUDIO·RecognitionService <queries> 는
   // 플러그인 자체 매니페스트가 머지되므로 여기서 패치하지 않는다(iOS 문구만 아래 IOS_USAGE).
   speechRecognition: ['@capacitor-community/speech-recognition'],
+  // 기기 SQLite — 데이터 원본을 기기에 두는 오프라인 우선 앱용. 브릿지 sqlite* 메서드가 동적 import 한다.
+  sqlite: ['@capacitor-community/sqlite'],
 };
 // npm 으로 자동 설치하지 않고 사람에게 안내만 하는 기능 (현재 없음 — 전부 자동 배선).
 const MANUAL_FEATURES = {};
@@ -361,11 +363,16 @@ function run(cmd, args, cwd) {
 //   (Android OfflineShellWebViewClient · iOS OfflineShellNavigationProxy). server.errorPath 는 일부러 넣지 않는다 —
 //   Android 는 HTTP 4xx/5xx 에도 갈아 끼워 웹의 404·점검 화면을 덮고, iOS 는 탐색 취소(-999)에도 띄우며,
 //   둘 다 실패 주소를 넘기지 않아 딥링크 목적지를 잃는다(test/offline-shell.test.mjs 가 지킨다).
+//
+// web.source="bundled" 는 예외다: 웹 빌드가 webDir(www) 자체이고 server.url 을 넣지 않는다 → Capacitor 가
+//   로컬(https://localhost · capacitor://localhost)에서 띄우므로 네트워크 없이 뜬다. allowNavigation 은 그대로 둔다
+//   (허용 도메인으로의 최상위 이동만 셸 안에서 연다). --local 은 bundled 앱에서도 dev 서버를 원격 로드한다(라이브 개발용).
 function buildCapacitorConfig(cfg, opts = {}) {
   const isDark = cfg.theme.statusBarStyle === 'dark';
   // 로컬 dev 모드: 평문 http 로컬 서버를 로드하려면 cleartext + mixedContent 허용이 필요하다.
   // 프로덕션(원격 https) 빌드는 그대로 cleartext:false 를 유지한다(dev 전용 완화).
   const local = !!opts.local;
+  const bundled = cfg.web?.source === 'bundled' && !local;
   return {
     appId: cfg.appId,
     appName: cfg.appName,
@@ -375,7 +382,7 @@ function buildCapacitorConfig(cfg, opts = {}) {
     appendUserAgent: `HarnessApp/${cfg.slug}/${cfg.version.name}+${cfg.version.code}${hasNativeLaunch(cfg) ? " PopchatLaunch/1" : ""}`,
     // 원격 서비스를 직접 로드. allowNavigation 으로 화이트리스트 도메인만 셸 내부 탐색 허용.
     server: {
-      url: cfg.startUrl,
+      ...(bundled ? {} : { url: cfg.startUrl }),
       cleartext: local,
       allowNavigation: cfg.navigation.allowedDomains,
     },
@@ -408,6 +415,15 @@ function buildCapacitorConfig(cfg, opts = {}) {
       //   WebView 뷰포트가 붕괴(innerHeight 급감, visualViewport=0)해 입력창이 화면 위로 튄다(Android 실기기).
       SystemBars: { insetsHandling: 'disable' },
       ...(cfg.features.push ? { PushNotifications: { presentationOptions: ['badge', 'sound', 'alert'] } } : {}),
+      // 기기 SQLite. iOS 기본 위치(Documents)는 파일 앱 공유·iCloud 백업 대상이라 Library 아래로 옮긴다.
+      //   암호화(SQLCipher)는 끈다 — 키 관리가 따로 필요하고, 동기화 페이로드 암호화는 웹(앱 로직)의 몫이다.
+      ...(cfg.features.sqlite ? {
+        CapacitorSQLite: {
+          iosDatabaseLocation: 'Library/CapacitorDatabase',
+          iosIsEncryption: false,
+          androidIsEncryption: false,
+        },
+      } : {}),
     },
     // iOS edge-to-edge: 'never' 로 WKWebView 콘텐츠를 세이프에어리어 밖(노치/상태바·홈인디케이터 밑)까지 확장.
     //   'always'(구값) = 콘텐츠를 세이프에어리어 안쪽으로 인셋 → 상/하단에 네이티브 배경(다크=검정)이 노출됨(검은 띠).
@@ -2353,12 +2369,33 @@ function main() {
   const isNew = !existsSync(buildDir);
   mkdirSync(buildDir, { recursive: true });
 
-  // 1) 셸 웹 자산 (오프라인/에러/로딩 화면) — template/src → www
+  // 1) 웹 자산 → www
+  //    remote(기본): 셸 웹 자산(오프라인/에러/로딩 화면) — template/src → www. 웹 본체는 server.url 로 원격 로드.
+  //    bundled: 웹 빌드 폴더 → www. 이게 앱의 화면 자체다(오프라인 셸은 넣지 않는다 — index.html 이 겹친다).
   //    cpSync 가 www 를 생성한다 (Windows 에선 미리 mkdir 한 dest 로 복사 시 EIO 가 날 수 있음).
-  log.step('셸 웹 자산 복사 (template/src → www)');
-  rmSync(wwwDir, { recursive: true, force: true });
-  copyDir(join(ROOT, 'template', 'src'), wwwDir);
-  log.ok('www 갱신');
+  const bundled = cfg.web.source === 'bundled' && !args.local;
+  if (bundled) {
+    const src = cfg.web.bundleDir;
+    if (!existsSync(src) || !statSync(src).isDirectory()) {
+      fail(`web.bundleDir 폴더가 없음: ${src} — 웹을 먼저 빌드하라(apps/${cfg.slug}/ 기준 상대경로).`);
+    }
+    if (!existsSync(join(src, 'index.html'))) {
+      fail(`web.bundleDir 에 index.html 이 없음: ${src} — 웹 빌드 결과물 폴더(정적 export)를 가리켜야 한다.`);
+    }
+    if (existsSync(join(src, 'app-config.json'))) {
+      log.warn('웹 빌드에 app-config.json 이 있음 — 하네스가 생성한 런타임 config 로 덮어쓴다.');
+    }
+    log.step(`웹 번들 복사 (${src} → www)`);
+    rmSync(wwwDir, { recursive: true, force: true });
+    copyDir(src, wwwDir);
+    log.ok('www 갱신 (bundled — server.url 없음, 앱 안의 웹을 띄운다)');
+  } else {
+    if (cfg.web.source === 'bundled') log.warn('--local: bundled 앱이지만 dev 서버를 원격 로드한다(웹 번들 복사 생략).');
+    log.step('셸 웹 자산 복사 (template/src → www)');
+    rmSync(wwwDir, { recursive: true, force: true });
+    copyDir(join(ROOT, 'template', 'src'), wwwDir);
+    log.ok('www 갱신');
+  }
 
   // 2) 런타임 config 주입 — 웹(www) + 네이티브 에셋 양쪽.
   //    브릿지 SDK 는 네이티브에선 AppBridge.getConfig(), 웹 폴백에선 이 파일을 읽는다.
@@ -2375,7 +2412,8 @@ function main() {
     join(buildDir, 'capacitor.config.json'),
     JSON.stringify(buildCapacitorConfig(cfg, { local: !!args.local }), null, 2) + '\n',
   );
-  log.ok(`server.url = ${cfg.startUrl} / allowNavigation: ${cfg.navigation.allowedDomains.join(', ')}`);
+  log.ok(`${bundled ? 'server.url 없음(bundled — www 로컬 로드)' : `server.url = ${cfg.startUrl}`}` +
+    ` / allowNavigation: ${cfg.navigation.allowedDomains.join(', ')}`);
 
   // 4) package.json + 의존성
   const plugins = pluginsFor(cfg);

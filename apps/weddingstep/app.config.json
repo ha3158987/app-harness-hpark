@@ -1,0 +1,16 @@
+{
+  "slug": "weddingstep",
+  "appName": "웨딩스텝",
+  "appId": "io.github.ha3158987.weddingstep",
+  "startUrl": "https://ha3158987.github.io/weddingstep",
+  "web": { "source": "bundled", "bundleDir": "../../../wedding-step/app/dist" },
+  "version": { "name": "1.0.0", "code": 1 },
+  "assets": { "icon": "icon.png", "splash": "splash.png" },
+  "features": { "sqlite": true, "localNotification": true },
+  "auth": { "providers": [] },
+  "iap": { "products": [] },
+  "firebase": { "enabled": false },
+  "ios": { "teamId": "N98BQQLTMH", "usesNonExemptEncryption": null },
+  "android": { "sha256CertFingerprints": [] },
+  "legal": { "privacyUrl": "https://ha3158987.github.io/weddingstep/privacy", "termsUrl": "" }
+}
