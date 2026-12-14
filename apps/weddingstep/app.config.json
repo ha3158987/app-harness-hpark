@@ -13,5 +13,5 @@
   "firebase": { "enabled": false },
   "ios": { "teamId": "N98BQQLTMH", "usesNonExemptEncryption": null },
   "android": { "sha256CertFingerprints": [] },
-  "legal": { "privacyUrl": "https://ha3158987.github.io/weddingstep/privacy", "termsUrl": "" }
+  "legal": { "privacyUrl": "https://ha3158987.github.io/weddingstep/privacy", "termsUrl": "https://ha3158987.github.io/weddingstep/terms/" }
 }
