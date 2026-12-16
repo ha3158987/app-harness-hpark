@@ -5,13 +5,13 @@
   "startUrl": "https://ha3158987.github.io/weddingstep",
   "web": { "source": "bundled", "bundleDir": "../../../wedding-step/app/dist" },
   "urlSchemes": ["weddingstep"],
-  "version": { "name": "1.0.0", "code": 4 },
+  "version": { "name": "1.0.0", "code": 5 },
   "assets": { "icon": "icon.png", "splash": "splash.png" },
   "features": { "sqlite": true, "localNotification": true, "secureStorage": true },
   "auth": { "providers": [] },
   "iap": { "products": [] },
   "firebase": { "enabled": false },
-  "ios": { "teamId": "N98BQQLTMH", "usesNonExemptEncryption": null },
+  "ios": { "teamId": "N98BQQLTMH", "usesNonExemptEncryption": false },
   "android": { "sha256CertFingerprints": [] },
   "legal": { "privacyUrl": "https://ha3158987.github.io/weddingstep/privacy", "termsUrl": "https://ha3158987.github.io/weddingstep/terms/" }
 }
