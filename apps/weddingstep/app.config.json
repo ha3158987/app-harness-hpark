@@ -5,7 +5,7 @@
   "startUrl": "https://ha3158987.github.io/weddingstep",
   "web": { "source": "bundled", "bundleDir": "../../../wedding-step/app/dist" },
   "urlSchemes": ["weddingstep"],
-  "version": { "name": "1.0.0", "code": 6 },
+  "version": { "name": "1.0.0", "code": 7 },
   "assets": { "icon": "icon.png", "splash": "splash.png" },
   "features": { "sqlite": true, "localNotification": true, "secureStorage": true },
   "auth": { "providers": [] },
