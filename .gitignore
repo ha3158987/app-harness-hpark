@@ -54,3 +54,8 @@ lab/.runs/
 # OS
 .DS_Store
 Thumbs.db
+
+# 스토어 심사 연락처(이름·전화)는 개인정보라 커밋하지 않는다
+fastlane/metadata/*/ios/review_information/first_name.txt
+fastlane/metadata/*/ios/review_information/last_name.txt
+fastlane/metadata/*/ios/review_information/phone_number.txt
