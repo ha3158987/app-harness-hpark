@@ -362,6 +362,7 @@ export function loadConfig(repoRoot, slug) {
   // web — 웹을 어디서 가져오나(선택 블록, 2026-12-01).
   //   source: 'remote'(기본) = server.url 로 배포된 startUrl 을 원격 로드. 종전 동작 그대로.
   //           'bundled'      = 웹 빌드 결과물을 앱 안(www)에 넣어 로컬에서 띄운다. server.url 없음 → 오프라인 기본.
+  //   offlineBundleDir: remote 일 때 오프라인 폴백으로 앱 안에 넣을 웹 빌드 폴더(선택). 아래 설명 참고.
   //   bundleDir: bundled 일 때 웹 빌드 폴더(index.html 이 있는 곳). apps/<slug>/ 기준 상대경로 또는 절대경로.
   //     폴더 존재·index.html 확인은 generate-app 이 한다 — doctor·테스트가 웹 빌드 없이도 config 를 읽을 수 있게.
   //   네이티브 생성 전용이라 runtimeConfig 에 넣지 않는다(기존 앱의 app-config.json 이 바뀌지 않게).
@@ -382,9 +383,24 @@ export function loadConfig(repoRoot, slug) {
     webBundleDir = isAbsolute(rawWeb.bundleDir) ? rawWeb.bundleDir : resolve(appDir, rawWeb.bundleDir);
   } else if (rawWeb.bundleDir != null) {
     err(slug, 'web.bundleDir 는 web.source="bundled" 일 때만 쓴다 — remote 앱은 startUrl 을 원격 로드한다 ' +
-      '(선언만 하고 조용히 무시되는 것을 막는다).');
+      '(선언만 하고 조용히 무시되는 것을 막는다). 원격 앱의 오프라인 폴백 번들은 web.offlineBundleDir 로 적는다.');
   }
-  const web = { source: webSource, bundleDir: webBundleDir };
+  // offlineBundleDir: remote 전용(2026-12-21). 원격 웹이 네트워크 오류로 못 뜰 때 띄울 웹 빌드 폴더.
+  //   www = 이 웹 빌드(오프라인 셸 대신) → 브릿지가 '연결 계열 오류'일 때 로컬 www/index.html?from=&home= 을
+  //   띄우므로, 인터넷이 없어도 앱 화면 전체가 로컬에서 뜬다. 데이터는 네이티브(SQLite·Keychain)라 주소가 달라도 같다.
+  //   웹은 ?from=&home= 을 받아 연결이 돌아오면 원격으로 돌아갈 수 있다(선택).
+  let webOfflineBundleDir = null;
+  if (rawWeb.offlineBundleDir != null) {
+    if (webSource !== 'remote') {
+      err(slug, 'web.offlineBundleDir 는 web.source="remote" 일 때만 쓴다 — bundled 앱은 bundleDir 자체가 로컬 웹이다.');
+    }
+    if (typeof rawWeb.offlineBundleDir !== 'string' || rawWeb.offlineBundleDir.trim() === '') {
+      err(slug, 'web.offlineBundleDir 는 웹 빌드 폴더 경로(문자열)여야 함');
+    }
+    webOfflineBundleDir = isAbsolute(rawWeb.offlineBundleDir)
+      ? rawWeb.offlineBundleDir : resolve(appDir, rawWeb.offlineBundleDir);
+  }
+  const web = { source: webSource, bundleDir: webBundleDir, offlineBundleDir: webOfflineBundleDir };
 
   // urlSchemes — 앱 전용 커스텀 URL 스킴(선택, 2026-12-13). 예: ["weddingstep"] → weddingstep://… 로 앱이 열린다.
   //   OAuth 복귀 스킴(appId)과 별개. 엔타이틀먼트가 필요 없다. 네이티브 생성 전용 — runtimeConfig 에 넣지 않는다.

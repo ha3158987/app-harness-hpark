@@ -61,7 +61,7 @@ const readJson = (...p) => JSON.parse(readFileSync(join(...p), 'utf8'));
 test('web 블록이 없으면 remote — runtimeConfig 에 web 키가 나가지 않는다(기존 app-config.json 불변)', (t) => {
   const { root, slug } = fixture(t);
   const cfg = loadConfig(root, slug);
-  assert.deepEqual(cfg.web, { source: 'remote', bundleDir: null });
+  assert.deepEqual(cfg.web, { source: 'remote', bundleDir: null, offlineBundleDir: null });
   assert.equal('web' in runtimeConfig(cfg), false);
 });
 
@@ -155,4 +155,32 @@ test('bundled + --local: dev 서버를 원격 로드한다(라이브 개발)', (
   assert.equal(r.status, 0, r.stderr);
   const cap = readJson(fx.root, 'build', fx.slug, 'capacitor.config.json');
   assert.equal(cap.server.url, 'http://192.168.0.10:5173');
+});
+
+// ── remote + offlineBundleDir (2026-12-21) ────────────────────────────────
+
+test('offlineBundleDir 는 remote 에서만 받는다', (t) => {
+  const { root, slug } = fixture(t, { web: { source: 'bundled', bundleDir: '../../web-dist', offlineBundleDir: '../../web-dist' } });
+  assert.throws(() => loadConfig(root, slug), /offlineBundleDir 는 web\.source="remote" 일 때만/);
+});
+
+test('remote + offlineBundleDir: server.url 은 그대로, www 는 웹 빌드(오프라인 셸 대신)', (t) => {
+  const fx = fixture(t, { web: { source: 'remote', offlineBundleDir: '../../web-dist' } }, { copyHarness: true });
+  fakeWebBuild(fx.root);
+  const r = gen(fx);
+  assert.equal(r.status, 0, r.stderr);
+  const build = join(fx.root, 'build', fx.slug);
+  const cap = readJson(build, 'capacitor.config.json');
+  assert.equal(cap.server.url, 'https://example.com', '원격 로드는 유지된다');
+  assert.match(readFileSync(join(build, 'www', 'index.html'), 'utf8'), /bundled-web/);
+  assert.ok(existsSync(join(build, 'www', 'assets', 'app.js')));
+  assert.equal(existsSync(join(build, 'www', 'shell.js')), false, '오프라인 셸 대신 웹 빌드가 들어간다');
+  assert.equal(readJson(build, 'www', 'app-config.json').slug, fx.slug);
+});
+
+test('remote + offlineBundleDir 폴더가 없으면 멈춘다', (t) => {
+  const fx = fixture(t, { web: { source: 'remote', offlineBundleDir: '../../web-dist' } }, { copyHarness: true });
+  const r = gen(fx);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr + r.stdout, /offlineBundleDir 폴더가 없음/);
 });
