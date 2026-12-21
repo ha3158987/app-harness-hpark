@@ -2403,6 +2403,20 @@ function main() {
     rmSync(wwwDir, { recursive: true, force: true });
     copyDir(src, wwwDir);
     log.ok('www 갱신 (bundled — server.url 없음, 앱 안의 웹을 띄운다)');
+  } else if (cfg.web.offlineBundleDir && !args.local) {
+    // remote + 오프라인 폴백 번들: 웹 본체는 server.url 로 원격 로드하고, www 에는 오프라인 셸 대신 웹 빌드를 넣는다.
+    //   브릿지가 연결 계열 오류일 때 www/index.html?from=&home= 을 띄우므로 오프라인에서도 앱 전체가 로컬에서 뜬다.
+    const src = cfg.web.offlineBundleDir;
+    if (!existsSync(src) || !statSync(src).isDirectory()) {
+      fail(`web.offlineBundleDir 폴더가 없음: ${src} — 웹을 먼저 빌드하라(apps/${cfg.slug}/ 기준 상대경로).`);
+    }
+    if (!existsSync(join(src, 'index.html'))) {
+      fail(`web.offlineBundleDir 에 index.html 이 없음: ${src} — 웹 빌드 결과물 폴더(정적 export)를 가리켜야 한다.`);
+    }
+    log.step(`오프라인 폴백 웹 번들 복사 (${src} → www)`);
+    rmSync(wwwDir, { recursive: true, force: true });
+    copyDir(src, wwwDir);
+    log.ok('www 갱신 (remote + 오프라인 폴백 번들 — 연결 오류 때 앱 안의 웹을 띄운다)');
   } else {
     if (cfg.web.source === 'bundled') log.warn('--local: bundled 앱이지만 dev 서버를 원격 로드한다(웹 번들 복사 생략).');
     log.step('셸 웹 자산 복사 (template/src → www)');
