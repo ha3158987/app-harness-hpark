@@ -1188,6 +1188,24 @@ function patchIosLocalizations(buildDir, cfg) {
   log.ok(`iOS Info.plist: CFBundleLocalizations ${supported.length}종 (${supported.map((l) => LOCALES[l].ios).join(', ')})`);
 
   patchIosLprojPbxproj(buildDir, supported);
+  setIosDevelopmentRegion(buildDir, plistFile, LOCALES[cfg.locales.default]?.ios ?? 'en');
+}
+
+/**
+ * 개발 언어(CFBundleDevelopmentRegion · pbxproj developmentRegion)를 locales.default 로 맞춘다.
+ * Capacitor 템플릿 기본값은 en 이다. 그대로 두면 Base.lproj 가 영어로 집계돼, 한국어만 지원하는 앱도
+ * App Store "언어" 칸에 영어로 표시된다(스토어는 설명글이 아니라 번들의 언어 정보를 읽는다).
+ */
+function setIosDevelopmentRegion(buildDir, plistFile, code) {
+  const xml = readFileSync(plistFile, 'utf8');
+  const out = xml.replace(/(<key>CFBundleDevelopmentRegion<\/key>\s*<string>)[^<]*(<\/string>)/, `$1${code}$2`);
+  if (out !== xml) writeFileSync(plistFile, out);
+  const pbx = join(buildDir, 'ios', 'App', 'App.xcodeproj', 'project.pbxproj');
+  if (!existsSync(pbx)) return;
+  const txt = readFileSync(pbx, 'utf8');
+  const after = txt.replace(/developmentRegion = [^;]+;/, `developmentRegion = ${/^[A-Za-z]+$/.test(code) ? code : `"${code}"`};`);
+  if (after !== txt) writeFileSync(pbx, after);
+  log.ok(`iOS 개발 언어: ${code}`);
 }
 
 /** .lproj/InfoPlist.strings 를 App 타깃 리소스로 등록 (PBXVariantGroup + knownRegions) */
