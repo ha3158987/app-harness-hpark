@@ -3,6 +3,7 @@ import Capacitor
 import Photos
 import StoreKit
 import UIKit
+import Vision
 import WebKit
 
 /**
@@ -23,7 +24,8 @@ public class AppBridgePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "blockCapture", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setBrightness", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getBrightness", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "getStoreCountry", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "getStoreCountry", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "recognizeText", returnType: CAPPluginReturnPromise)
     ]
 
     /**
@@ -228,6 +230,74 @@ public class AppBridgePlugin: CAPPlugin, CAPBridgedPlugin {
         guard let v = viewerBrightness else { return }
         savedBrightness = UIScreen.main.brightness
         UIScreen.main.brightness = v
+    }
+
+    // ── 사진 속 글자 읽기 (recognizeText) ─────────────────────────────────────
+    // Apple Vision 으로 **기기 안에서** 읽는다 — 사진도 글자도 기기 밖으로 나가지 않고, 네트워크·권한·키가 필요 없다.
+    // 웹이 고른 사진(<input type="file">)을 base64 로 넘기면 읽은 줄과 위치를 돌려준다. 뜻을 해석하는 일은 웹 몫이다.
+    //
+    // 입력 { base64: String(data:URL prefix 허용), languages?: [String] } — languages 기본 ["ko-KR", "en-US"].
+    // 결과 { items: [{ t, x, y, w, h, c }] } — 위치는 사진 크기에 대한 비율(0~1), y 는 **위에서부터**
+    // (Vision 은 아래에서부터라 뒤집어 준다). c 는 신뢰도(0~1). 글자가 없으면 items 는 빈 배열.
+    // 한국어는 iOS 16+ 에서만 읽는다 — 기기가 지원하지 않는 언어는 빼고 요청한다(남는 게 없으면 Vision 기본값).
+
+    @objc func recognizeText(_ call: CAPPluginCall) {
+        guard let raw = call.getString("base64"), !raw.isEmpty else {
+            call.reject("base64 가 필요합니다")
+            return
+        }
+        let b64 = raw.contains(",") ? String(raw.split(separator: ",").last ?? "") : raw
+        guard let data = Data(base64Encoded: b64, options: .ignoreUnknownCharacters),
+              let image = UIImage(data: data), let cgImage = image.cgImage else {
+            call.reject("이미지 디코딩 실패")
+            return
+        }
+        let wanted = call.getArray("languages", String.self) ?? ["ko-KR", "en-US"]
+        let orientation = AppBridgePlugin.cgOrientation(image.imageOrientation)
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = true
+            if let supported = try? request.supportedRecognitionLanguages() {
+                let usable = wanted.filter { supported.contains($0) }
+                if !usable.isEmpty { request.recognitionLanguages = usable }
+            }
+            do {
+                try VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:]).perform([request])
+            } catch {
+                call.reject("글자 읽기 실패: \(error.localizedDescription)")
+                return
+            }
+            var items: [[String: Any]] = []
+            for observation in request.results ?? [] {
+                guard let best = observation.topCandidates(1).first else { continue }
+                let box = observation.boundingBox
+                items.append([
+                    "t": best.string,
+                    "x": Double(box.minX),
+                    "y": Double(1 - box.maxY),
+                    "w": Double(box.width),
+                    "h": Double(box.height),
+                    "c": Double(best.confidence)
+                ])
+            }
+            call.resolve(["items": items])
+        }
+    }
+
+    private static func cgOrientation(_ o: UIImage.Orientation) -> CGImagePropertyOrientation {
+        switch o {
+        case .up: return .up
+        case .down: return .down
+        case .left: return .left
+        case .right: return .right
+        case .upMirrored: return .upMirrored
+        case .downMirrored: return .downMirrored
+        case .leftMirrored: return .leftMirrored
+        case .rightMirrored: return .rightMirrored
+        @unknown default: return .up
+        }
     }
 
     // ── 스토어 나라 (getStoreCountry) ─────────────────────────────────────────
