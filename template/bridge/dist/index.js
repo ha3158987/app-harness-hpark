@@ -49,6 +49,8 @@ function deriveCapabilities(features) {
     // 스토어 나라(getStoreCountry). config 가 아니라 **셸 네이티브**가 정한다 — ready() 가 네이티브 메서드 목록을 보고 채운다
     // (Android 는 IAP 앱만 — _storeCountryCapability 주석).
     storeCountry: false,
+    // 사진 속 글자 읽기(recognizeText). storeCountry 처럼 **셸 네이티브**가 정한다(iOS Vision · Android 는 아직 없다).
+    textRecognition: false,
     // 기기 SQLite(sqlite* 메서드). features.sqlite 로 켜고, ready() 가 네이티브일 때만 남긴다(브라우저는 미지원).
     sqlite: flag(f.sqlite),
   };
@@ -124,6 +126,7 @@ const CAP_METHOD = {
   att: 'requestTracking',
   viewer: 'setBrightness',
   storeCountry: 'getStoreCountry',
+  textRecognition: 'recognizeText',
   sqlite: 'sqliteOpen',
 };
 
@@ -177,6 +180,7 @@ class AppBridgeImpl {
           const attOn = !!(cfg && cfg.tracking && cfg.tracking.att && cfg.tracking.att.enabled);
           this.capabilities.att = attOn && this.platform === 'ios';
           this.capabilities.storeCountry = this._storeCountryCapability();
+          this.capabilities.textRecognition = this._nativeHasMethod('recognizeText');
           // SQLite 는 네이티브 플러그인이 있어야 한다 — 브라우저(웹 폴백)에서는 config 가 켜져 있어도 false.
           this.capabilities.sqlite = !!(this.capabilities.sqlite && this.isNative);
           this._validateCapabilities();
@@ -205,13 +209,18 @@ class AppBridgeImpl {
   // 이다. 없는 앱의 네이티브는 billing-unavailable 을 주므로 여기서 미리 false 로 둔다(iOS 는 StoreKit 이라 무관).
   // ready() 안에서 capabilities.iap 를 채운 **뒤에** 불러야 한다.
   _storeCountryCapability() {
-    if (!this.isNative) return false;
     if (this.platform === 'android' && !(this.capabilities && this.capabilities.iap)) return false;
+    return this._nativeHasMethod('getStoreCountry');
+  }
+
+  // 이 셸의 네이티브(AppBridge 플러그인)에 그 메서드가 있는가 — Capacitor.PluginHeaders 로 본다. 웹은 false.
+  _nativeHasMethod(name) {
+    if (!this.isNative) return false;
     try {
       const headers = Capacitor.PluginHeaders;
       const appBridge = Array.isArray(headers) ? headers.find((h) => h && h.name === 'AppBridge') : null;
       return !!(appBridge && Array.isArray(appBridge.methods)
-        && appBridge.methods.some((m) => m && m.name === 'getStoreCountry'));
+        && appBridge.methods.some((m) => m && m.name === name));
     } catch {
       return false;
     }
@@ -2023,6 +2032,29 @@ class AppBridgeImpl {
 
   // 네이티브 호출 지점. 테스트가 갈아끼운다(Native 는 이 모듈 밖에서 못 바꾼다 — _authCapability 와 같은 규약).
   _nativeStoreCountry() { return Native.getStoreCountry(); }
+
+  // ── 사진 속 글자 읽기 ───────────────────────────────────────────────────
+  /**
+   * 사진 속 글자를 **기기 안에서** 읽는다(iOS Apple Vision). 사진은 기기 밖으로 나가지 않는다.
+   *   image   = base64 또는 data:URL (웹이 <input type="file"> 로 받은 사진을 줄여서 넘긴다)
+   *   결과    = [{ t, x, y, w, h, c }] — 줄 글자 · 사진 크기에 대한 비율 위치(y 는 위에서부터) · 신뢰도. 글자가 없으면 [].
+   *   null    = 읽을 수 없는 곳: 웹 · 이 메서드가 없는 옛 셸 · Android (모두 capabilities.textRecognition=false).
+   * 지원하는 곳에서 읽다가 실패하면(사진을 못 푸는 등) 던진다 — null(지원 안 함)과 구분해야 웹이 "다시 찍기"를 권할 수 있다.
+   */
+  async recognizeText(image, opts = {}) {
+    if (!this.isNative) return null;
+    await this.ready();
+    if (!this.capabilities.textRecognition) return null;
+    if (typeof image !== 'string' || !image) throw new Error('[AppBridge] recognizeText: image(base64) 가 필요합니다');
+    const req = { base64: image };
+    if (Array.isArray(opts.languages) && opts.languages.length) req.languages = opts.languages;
+    const res = await this._nativeRecognizeText(req);
+    const items = res && Array.isArray(res.items) ? res.items : [];
+    return items.filter((i) => i && typeof i.t === 'string'
+      && [i.x, i.y, i.w, i.h].every((n) => typeof n === 'number' && Number.isFinite(n)));
+  }
+
+  _nativeRecognizeText(req) { return Native.recognizeText(req); }
 
   // ── 마케팅 SDK ─────────────────────────────────────────────────────────
   // 마케팅 SDK 초기화. 앱 시작 시 1회 호출. 키는 네이티브 베이크 config 에서 읽는다.

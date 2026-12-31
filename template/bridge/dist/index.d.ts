@@ -28,8 +28,23 @@ export interface AppCapabilities {
    * false 여도 `getStoreCountry()` 는 던지지 않고 null 을 준다.
    */
   storeCountry: boolean;
+  /**
+   * 사진 속 글자 읽기(`recognizeText`)를 이 셸이 지원한다. storeCountry 처럼 셸 네이티브가 정한다 —
+   * `1.5.0-beta.8`+ 브릿지로 **빌드한** iOS 앱만 true. Android · 웹 · 옛 셸은 false(`recognizeText()` 는 null).
+   */
+  textRecognition: boolean;
   /** 기기 SQLite(`sqlite*`). config.features.sqlite 이고 네이티브 앱일 때만 true. 브라우저는 false. */
   sqlite: boolean;
+}
+
+/** `recognizeText` 가 읽은 줄 하나. 위치는 사진 크기에 대한 비율(0~1), y 는 위에서부터. c 는 신뢰도(0~1). */
+export interface RecognizedText {
+  t: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  c?: number;
 }
 
 /** `sqliteOpen` 결과. ok:false 면 다른 sqlite* 메서드는 던진다. */
@@ -266,6 +281,14 @@ export interface AppBridgeSDK {
    * 동시 호출은 한 번으로 합친다. **던지지 않는다.** (`1.5.0-beta.6`+)
    */
   getStoreCountry(): Promise<string | null>;
+
+  /**
+   * 사진 속 글자를 **기기 안에서** 읽는다(iOS Apple Vision — 네트워크·권한·키 없음, 사진은 기기 밖으로 나가지 않는다).
+   * `image` 는 base64 또는 data:URL. 결과는 읽은 줄들 — 글자가 없으면 빈 배열.
+   * 읽을 수 없는 곳(웹 · 옛 셸 · Android — `capabilities.textRecognition === false`)에서는 null.
+   * 지원하는 곳에서 읽다가 실패하면 던진다. 한국어는 iOS 16+ (그 아래는 기기가 지원하는 언어만). (`1.5.0-beta.8`+)
+   */
+  recognizeText(image: string, opts?: { languages?: string[] }): Promise<RecognizedText[] | null>;
 
   /**
    * 소셜/이메일 로그인. 인증은 WebView 밖(시스템 브라우저 OAuth2+PKCE, Apple은 네이티브)에서
