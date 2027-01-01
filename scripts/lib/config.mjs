@@ -2,6 +2,7 @@
 // README.md "4. app.config.json 스키마" 가 단일 진실 공급원. 여기서 그 스키마를 강제한다.
 
 import { urlSchemeProblems } from './url-schemes.mjs';
+import { androidOptionProblems } from './android-manifest.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, isAbsolute, resolve } from 'node:path';
 import { normalizeLocales, normalizeLocalized, IOS_USAGE_KEYS } from './i18n.mjs';
@@ -516,6 +517,7 @@ export function loadConfig(repoRoot, slug) {
   if (ios.teamId != null && !APPLE_TEAM_ID_RE.test(ios.teamId)) {
     err(slug, `ios.teamId "${ios.teamId}" 형식 오류 — 영숫자 대문자 10자리 (예: 3W889GYPRK)`);
   }
+  for (const m of androidOptionProblems(android)) err(slug, m);
   if (!Array.isArray(android.sha256CertFingerprints)) {
     err(slug, 'android.sha256CertFingerprints 는 배열이어야 함');
   }

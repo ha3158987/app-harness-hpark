@@ -894,6 +894,8 @@ class AppBridgeImpl {
   // ── 로컬 알림 ──────────────────────────────────────────────────────────
   /**
    * 로컬 알림 예약. at(Date) 미지정이면 즉시. 반환: 알림 id.
+   * exact:false — "그 시각쯤"이면 되는 알림(Android). 기본(정확한 알람)은 Android 12+ 에서 '알람 및 리마인더'
+   *   권한이 없으면 예약할 때 시스템 설정 화면을 띄운다. false 면 띄우지 않고 몇 분 늦을 수 있는 알람으로 건다. iOS 는 무시.
    */
   async scheduleNotification(opts = {}) {
     if (!this.isNative || !this.capabilities.localNotification) return { scheduled: false };
@@ -908,6 +910,7 @@ class AppBridgeImpl {
       body: opts.body || '',
       ...(opts.at ? { schedule: { at: opts.at } } : {}),
       ...(opts.extra ? { extra: opts.extra } : {}),
+      ...(opts.exact === false ? { isExactNotification: false } : {}),
     };
     await LocalNotifications.schedule({ notifications: [notification] });
     return { scheduled: true, id };

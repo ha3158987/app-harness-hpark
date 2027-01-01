@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 로컬 알림 작은 아이콘(흰 실루엣). 로고(케이크 계단과 두 사람)를 100x100 좌표 그대로 옮겨 24dp 에 맞췄다. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <group android:scaleX="0.3" android:scaleY="0.3" android:translateX="-3" android:translateY="-2.1">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M24,64h52a6,6 0 0 1 6,6v6a6,6 0 0 1 -6,6h-52a6,6 0 0 1 -6,-6v-6a6,6 0 0 1 6,-6z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M34,44h32a6,6 0 0 1 6,6v6a6,6 0 0 1 -6,6h-32a6,6 0 0 1 -6,-6v-6a6,6 0 0 1 6,-6z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M43,26h14a6,6 0 0 1 6,6v4a6,6 0 0 1 -6,6h-14a6,6 0 0 1 -6,-6v-4a6,6 0 0 1 6,-6z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M39.7,17a4.8,4.8 0 1 0 9.6,0a4.8,4.8 0 1 0 -9.6,0z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M50.7,17a4.8,4.8 0 1 0 9.6,0a4.8,4.8 0 1 0 -9.6,0z" />
+    </group>
+</vector>

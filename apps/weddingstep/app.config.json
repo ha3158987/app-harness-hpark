@@ -5,13 +5,15 @@
   "startUrl": "https://ha3158987.github.io/weddingstep/app/",
   "web": { "source": "remote", "offlineBundleDir": "../../../wedding-step/app/dist" },
   "urlSchemes": ["weddingstep"],
-  "version": { "name": "1.0.0", "code": 9 },
+  "version": { "name": "1.0.1", "code": 10 },
+  "locales": { "default": "ko-KR", "supported": ["ko-KR"] },
+  "theme": { "splashBackground": "#FFF1EC" },
   "assets": { "icon": "icon.png", "splash": "splash.png" },
   "features": { "sqlite": true, "localNotification": true, "secureStorage": true },
   "auth": { "providers": [] },
   "iap": { "products": [] },
   "firebase": { "enabled": false },
   "ios": { "teamId": "N98BQQLTMH", "usesNonExemptEncryption": false },
-  "android": { "sha256CertFingerprints": [] },
+  "android": { "sha256CertFingerprints": [], "allowBackup": false, "exactAlarms": false, "removePermissions": ["android.permission.READ_EXTERNAL_STORAGE", "android.permission.USE_BIOMETRIC", "android.permission.USE_FINGERPRINT", "android.permission.WRITE_EXTERNAL_STORAGE"], "notificationIconColor": "#FF6B4A" },
   "legal": { "privacyUrl": "https://ha3158987.github.io/weddingstep/privacy", "termsUrl": "https://ha3158987.github.io/weddingstep/terms/" }
 }
