@@ -51,6 +51,8 @@ function deriveCapabilities(features) {
     storeCountry: false,
     // 사진 속 글자 읽기(recognizeText). storeCountry 처럼 **셸 네이티브**가 정한다(iOS Vision · Android 는 아직 없다).
     textRecognition: false,
+    // 시스템 탭 바(setTabBar). **셸 네이티브**가 정한다(iOS UITabBar · Android 는 아직 없다).
+    nativeTabBar: false,
     // 기기 SQLite(sqlite* 메서드). features.sqlite 로 켜고, ready() 가 네이티브일 때만 남긴다(브라우저는 미지원).
     sqlite: flag(f.sqlite),
   };
@@ -127,6 +129,7 @@ const CAP_METHOD = {
   viewer: 'setBrightness',
   storeCountry: 'getStoreCountry',
   textRecognition: 'recognizeText',
+  nativeTabBar: 'setTabBar',
   sqlite: 'sqliteOpen',
 };
 
@@ -181,6 +184,7 @@ class AppBridgeImpl {
           this.capabilities.att = attOn && this.platform === 'ios';
           this.capabilities.storeCountry = this._storeCountryCapability();
           this.capabilities.textRecognition = this._nativeHasMethod('recognizeText');
+          this.capabilities.nativeTabBar = this._nativeHasMethod('setTabBar');
           // SQLite 는 네이티브 플러그인이 있어야 한다 — 브라우저(웹 폴백)에서는 config 가 켜져 있어도 false.
           this.capabilities.sqlite = !!(this.capabilities.sqlite && this.isNative);
           this._validateCapabilities();
@@ -2058,6 +2062,64 @@ class AppBridgeImpl {
   }
 
   _nativeRecognizeText(req) { return Native.recognizeText(req); }
+
+  // ── 시스템 탭 바 ───────────────────────────────────────────────────────
+  /**
+   * 웹이 그리는 탭 바 대신 **시스템 탭 바**를 WebView 위에 띄운다(iOS UITabBar — iOS 26+ 는 유리 모양과 모션을 시스템이 그린다).
+   * 탭의 내용은 웹이 그대로 그린다. 이 탭 바는 어느 탭을 골랐는지만 알려 준다(onTabSelected).
+   *   opts.items      = [{ id, title, symbol? }] — symbol 은 SF Symbols 이름
+   *   opts.selected   = 고른 탭의 id
+   *   opts.tint       = 고른 탭의 색 "#rrggbb"
+   *   opts.appearance = 'light' · 'dark' 로 고정(앱이 자체 화면 모드를 가질 때). 없으면 시스템을 따른다
+   *   opts.hidden     = 처음부터 감춘 채로 둘지
+   *   결과 = { height } — 탭 바가 화면 아래에서 차지하는 높이(pt, 홈 막대 영역 포함). 웹이 그만큼 아래를 비운다.
+   *   null = 쓸 수 없는 곳: 웹 · 이 메서드가 없는 옛 셸 · Android (모두 capabilities.nativeTabBar=false) → 웹 탭 바를 그린다.
+   * 같은 items 로 다시 부르면 고른 탭·색만 맞춘다. 시트처럼 화면을 덮는 것이 뜨면 setTabBarHidden(true) 로 감춘다
+   * (시스템 탭 바는 웹 위에 있어 웹으로는 가릴 수 없다). 키보드가 올라오면 스스로 숨는다.
+   */
+  async setTabBar(opts = {}) {
+    if (!this.isNative) return null;
+    await this.ready();
+    if (!this.capabilities.nativeTabBar) return null;
+    const items = (Array.isArray(opts.items) ? opts.items : [])
+      .filter((i) => i && typeof i.id === 'string' && i.id)
+      .map((i) => ({ id: i.id, title: typeof i.title === 'string' ? i.title : '', ...(typeof i.symbol === 'string' && i.symbol ? { symbol: i.symbol } : {}) }));
+    if (!items.length) throw new Error('[AppBridge] setTabBar: items 가 필요합니다');
+    const req = { items };
+    if (typeof opts.selected === 'string') req.selected = opts.selected;
+    if (typeof opts.tint === 'string') req.tint = opts.tint;
+    if (opts.appearance === 'light' || opts.appearance === 'dark') req.appearance = opts.appearance;
+    if (typeof opts.hidden === 'boolean') req.hidden = opts.hidden;
+    const res = await this._nativeSetTabBar(req);
+    return { height: res && typeof res.height === 'number' && Number.isFinite(res.height) ? res.height : 0 };
+  }
+
+  /** 시스템 탭 바를 감추거나 다시 보인다. 쓸 수 없는 곳에서는 아무 일도 하지 않는다. */
+  async setTabBarHidden(hidden, opts = {}) {
+    if (!this.isNative) return;
+    await this.ready();
+    if (!this.capabilities.nativeTabBar) return;
+    await this._nativeSetTabBarHidden({ hidden: !!hidden, animated: opts.animated !== false });
+  }
+
+  /** 사용자가 시스템 탭 바의 탭을 눌렀을 때 handler(id). @returns 해제 함수 */
+  onTabSelected(handler) {
+    if (typeof handler !== 'function' || !this.isNative) return () => {};
+    let off = false;
+    let remove = null;
+    Promise.resolve(this._nativeOnTabSelected((e) => { if (e && typeof e.id === 'string') handler(e.id); }))
+      .then((h) => {
+        if (!h || typeof h.remove !== 'function') return;
+        if (off) h.remove();
+        else remove = () => h.remove();
+      })
+      .catch(() => {});
+    return () => { off = true; if (remove) remove(); };
+  }
+
+  _nativeSetTabBar(req) { return Native.setTabBar(req); }
+  _nativeSetTabBarHidden(req) { return Native.setTabBarHidden(req); }
+  _nativeOnTabSelected(fn) { return Native.addListener('tabSelected', fn); }
 
   // ── 마케팅 SDK ─────────────────────────────────────────────────────────
   // 마케팅 SDK 초기화. 앱 시작 시 1회 호출. 키는 네이티브 베이크 config 에서 읽는다.
