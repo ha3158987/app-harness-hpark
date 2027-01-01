@@ -33,6 +33,11 @@ export interface AppCapabilities {
    * `1.5.0-beta.8`+ 브릿지로 **빌드한** iOS 앱만 true. Android · 웹 · 옛 셸은 false(`recognizeText()` 는 null).
    */
   textRecognition: boolean;
+  /**
+   * 시스템 탭 바(`setTabBar`)를 이 셸이 지원한다. 셸 네이티브가 정한다 —
+   * `1.5.0-beta.9`+ 브릿지로 **빌드한** iOS 앱만 true. Android · 웹 · 옛 셸은 false(`setTabBar()` 는 null → 웹 탭 바를 그린다).
+   */
+  nativeTabBar: boolean;
   /** 기기 SQLite(`sqlite*`). config.features.sqlite 이고 네이티브 앱일 때만 true. 브라우저는 false. */
   sqlite: boolean;
 }
@@ -45,6 +50,13 @@ export interface RecognizedText {
   w: number;
   h: number;
   c?: number;
+}
+
+/** `setTabBar` 의 탭 하나. symbol 은 SF Symbols 이름(iOS). */
+export interface NativeTabBarItem {
+  id: string;
+  title: string;
+  symbol?: string;
 }
 
 /** `sqliteOpen` 결과. ok:false 면 다른 sqlite* 메서드는 던진다. */
@@ -289,6 +301,27 @@ export interface AppBridgeSDK {
    * 지원하는 곳에서 읽다가 실패하면 던진다. 한국어는 iOS 16+ (그 아래는 기기가 지원하는 언어만). (`1.5.0-beta.8`+)
    */
   recognizeText(image: string, opts?: { languages?: string[] }): Promise<RecognizedText[] | null>;
+
+  /**
+   * 웹 탭 바 대신 **시스템 탭 바**를 WebView 위에 띄운다(iOS UITabBar — iOS 26+ 는 유리 모양과 모션을 시스템이 그린다).
+   * 탭의 내용은 웹이 그린다. 결과의 `height`(pt, 홈 막대 영역 포함)만큼 웹이 아래를 비운다.
+   * 같은 items 로 다시 부르면 고른 탭·색만 맞춘다. 쓸 수 없는 곳(`capabilities.nativeTabBar === false`)에서는 null. (`1.5.0-beta.9`+)
+   */
+  setTabBar(opts: {
+    items: NativeTabBarItem[];
+    selected?: string;
+    /** 고른 탭의 색 "#rrggbb" */
+    tint?: string;
+    /** 그 모드로 고정. 없으면 시스템을 따른다 */
+    appearance?: 'light' | 'dark';
+    hidden?: boolean;
+  }): Promise<{ height: number } | null>;
+
+  /** 시스템 탭 바를 감추거나 다시 보인다(시트처럼 화면을 덮는 것이 뜰 때). 쓸 수 없는 곳에서는 아무 일도 하지 않는다. */
+  setTabBarHidden(hidden: boolean, opts?: { animated?: boolean }): Promise<void>;
+
+  /** 사용자가 시스템 탭 바의 탭을 눌렀을 때 handler(id). 반환 = 해제 함수. */
+  onTabSelected(handler: (id: string) => void): () => void;
 
   /**
    * 소셜/이메일 로그인. 인증은 WebView 밖(시스템 브라우저 OAuth2+PKCE, Apple은 네이티브)에서

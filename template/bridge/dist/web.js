@@ -38,4 +38,8 @@ export class AppBridgeWeb extends WebPlugin {
 
   // 브라우저에는 기기 글자 읽기가 없다 — 빈 결과(SDK 는 isNative 로 먼저 걸러 null 을 준다).
   async recognizeText() { return { items: [] }; }
+
+  // 브라우저에는 시스템 탭 바가 없다 — 높이 0(SDK 는 isNative 로 먼저 걸러 null 을 준다).
+  async setTabBar() { return { height: 0 }; }
+  async setTabBarHidden() { return; }
 }

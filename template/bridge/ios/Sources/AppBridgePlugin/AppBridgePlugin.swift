@@ -25,7 +25,9 @@ public class AppBridgePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setBrightness", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getBrightness", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getStoreCountry", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "recognizeText", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "recognizeText", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setTabBar", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setTabBarHidden", returnType: CAPPluginReturnPromise)
     ]
 
     /**
@@ -297,6 +299,57 @@ public class AppBridgePlugin: CAPPlugin, CAPBridgedPlugin {
         case .leftMirrored: return .leftMirrored
         case .rightMirrored: return .rightMirrored
         @unknown default: return .up
+        }
+    }
+
+    // ── 시스템 탭 바 (setTabBar · setTabBarHidden) ──────────────────────────────
+    // 웹 탭 바 대신 iOS 의 UITabBar 를 WebView 위에 얹는다(NativeTabBar.swift). 탭 내용은 웹이 그린다.
+    //
+    // setTabBar { items: [{ id, title, symbol? }], selected?, tint?("#rrggbb"), appearance?("light"·"dark"), hidden? } → { height }
+    //   symbol 은 SF Symbols 이름. height 는 탭 바가 아래에서 차지하는 높이(pt, 홈 막대 영역 포함).
+    //   같은 items 로 다시 부르면 고른 탭만 옮긴다. items 가 비면 reject.
+    // setTabBarHidden { hidden, animated? } — 시트·안내가 화면을 덮을 때 웹이 부른다.
+    // 이벤트 tabSelected { id } — 사용자가 탭을 눌렀다. 웹이 화면을 바꾼다.
+
+    private var nativeTabBar: NativeTabBar?
+
+    @objc func setTabBar(_ call: CAPPluginCall) {
+        let raw = call.getArray("items", JSObject.self) ?? []
+        let items: [NativeTabBar.Item] = raw.compactMap { o in
+            guard let id = o["id"] as? String, !id.isEmpty else { return nil }
+            return NativeTabBar.Item(id: id, title: (o["title"] as? String) ?? "", symbol: o["symbol"] as? String)
+        }
+        guard !items.isEmpty else {
+            call.reject("items 가 필요합니다")
+            return
+        }
+        let selected = call.getString("selected")
+        let tint = NativeTabBar.color(hex: call.getString("tint"))
+        let hidden = call.getBool("hidden")
+        let appearance = call.getString("appearance")
+        DispatchQueue.main.async {
+            guard let host = self.bridge?.viewController?.view else {
+                call.reject("화면을 찾을 수 없습니다")
+                return
+            }
+            let tabBar = self.nativeTabBar ?? NativeTabBar()
+            if self.nativeTabBar == nil {
+                tabBar.onSelect = { [weak self] id in self?.notifyListeners("tabSelected", data: ["id": id]) }
+                self.nativeTabBar = tabBar
+            }
+            tabBar.attach(to: host)
+            tabBar.update(items: items, selected: selected, tint: tint, appearance: appearance)
+            if let hidden = hidden { tabBar.setHidden(hidden, animated: false) }
+            call.resolve(["height": Double(tabBar.height())])
+        }
+    }
+
+    @objc func setTabBarHidden(_ call: CAPPluginCall) {
+        let hidden = call.getBool("hidden") ?? true
+        let animated = call.getBool("animated") ?? true
+        DispatchQueue.main.async {
+            self.nativeTabBar?.setHidden(hidden, animated: animated)
+            call.resolve()
         }
     }
 
