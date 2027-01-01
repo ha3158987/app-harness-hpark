@@ -81,7 +81,7 @@ SNS 버튼 무반응.) `AppBridge` 자체 메서드(`getConfig`·`blockCapture`�
 | 브로커 로그인(앱이 `login()` 을 안 쓰는 팝챗형) | `onDeepLink(fn)` + `openExternal(startUrl)` + `closeInAppBrowser()` + `onBrowserClosed(fn)`(취소) + `onPause/onResume`(옛 브릿지 폴백) — 25-AUTH-DELEGATION.md §4 |
 | 인앱결제 | `getProducts()`, `purchase(id)`, `restorePurchases()` |
 | 공유/링크 | `share()`, `openExternal(url,{system})` |
-| 푸시/알림 | `registerPush()`, `scheduleNotification()`, `cancelNotification()` |
+| 푸시/알림 | `registerPush()`, `scheduleNotification()`, `cancelNotification()`. 로컬 알림이 "그 시각쯤"이면 되는 앱은 `scheduleNotification({ …, exact: false })` — 기본(정확한 알람)은 Android 12+ 에서 권한이 없으면 예약할 때 '알람 및 리마인더' 설정 화면을 띄운다(`1.5.0-beta.9`+) |
 | 딥링크 | `onDeepLink(fn)` |
 | 강제업데이트 | `checkForceUpdate()` (보통 자동) |
 | 기기/네트워크/키보드 | `getDeviceInfo()`, `getNetworkStatus()`, `onNetworkChange(fn)`, `onKeyboard(fn)` |

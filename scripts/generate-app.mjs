@@ -22,6 +22,7 @@ import { LOCALES, resolveLocalized, baseLocaleOf } from './lib/i18n.mjs';
 import { appResourcesFilesAnchor, stripLprojRefs, rewriteKnownRegions } from './lib/pbxproj.mjs';
 import { authSetup, needsOAuthReturnScheme, usesNativeApple } from './lib/auth-setup.mjs';
 import { manifestWithUrlSchemes, plistWithUrlSchemes } from './lib/url-schemes.mjs';
+import { manifestWithAllowBackup, manifestWithoutPermission, NOTIFICATION_ICON_NAME } from './lib/android-manifest.mjs';
 import {
   appLinkHosts, appLinkWarnings, hasExplicitAppLinks, wellKnownHosts,
   patchAndroidDeepLinks, patchIosDeepLinks,
@@ -86,8 +87,15 @@ function localPluginPath(pkg) {
 
 // 패키지 버전 해석: 로컬 플러그인은 file: 경로, 공식 @capacitor/* 는 코어와 같은 메이저(^8),
 // 커뮤니티/벤더 SDK 는 메이저가 코어와 다르므로 'latest' 로 npm 이 호환 버전을 고르게 한다.
+// 단, 메이저를 코어에 맞춰 올리는 커뮤니티 플러그인은 ^8 로 묶는다 — 'latest' 로 두면 그쪽이 Capacitor 9 용
+// 메이저를 내는 순간 peer 충돌로 npm install 이 멈춘다(2027-01-01 secure-storage 9.0.0 에서 실제로 멈췄다).
+const CORE_MAJOR_PLUGINS = new Set([
+  '@aparajita/capacitor-secure-storage',
+  '@capacitor-community/sqlite',
+  '@capacitor-community/safe-area',
+]);
 function versionFor(pkg) {
-  return localPluginPath(pkg) || (pkg.startsWith('@capacitor/') ? '^8.0.0' : 'latest');
+  return localPluginPath(pkg) || (pkg.startsWith('@capacitor/') || CORE_MAJOR_PLUGINS.has(pkg) ? '^8.0.0' : 'latest');
 }
 
 // iOS Info.plist 권한 사용 설명 문구 (기능 켜질 때만 주입). 누락 시 iOS 가 권한 요청 즉시 크래시.
@@ -416,6 +424,14 @@ function buildCapacitorConfig(cfg, opts = {}) {
       //   WebView 뷰포트가 붕괴(innerHeight 급감, visualViewport=0)해 입력창이 화면 위로 튄다(Android 실기기).
       SystemBars: { insetsHandling: 'disable' },
       ...(cfg.features.push ? { PushNotifications: { presentationOptions: ['badge', 'sound', 'alert'] } } : {}),
+      // Android 로컬 알림 작은 아이콘. apps/<slug>/notification_icon.(xml|png) 이 있을 때만 넣는다 —
+      //   없으면 플러그인 기본(ⓘ 모양)이 나온다. 파일 복사는 patchAndroidNotificationIcon.
+      ...(cfg.features.localNotification && notificationIconSource(cfg) ? {
+        LocalNotifications: {
+          smallIcon: NOTIFICATION_ICON_NAME,
+          ...(cfg.android?.notificationIconColor ? { iconColor: cfg.android.notificationIconColor } : {}),
+        },
+      } : {}),
       // 기기 SQLite. iOS 기본 위치(Documents)는 파일 앱 공유·iCloud 백업 대상이라 Library 아래로 옮긴다.
       //   암호화(SQLCipher)는 끈다 — 키 관리가 따로 필요하고, 동기화 페이로드 암호화는 웹(앱 로직)의 몫이다.
       ...(cfg.features.sqlite ? {
@@ -434,6 +450,43 @@ function buildCapacitorConfig(cfg, opts = {}) {
     //   (미지정 시 Capacitor 가 시스템바 마진을 추가로 넣어 safe-area 플러그인의 인셋 처리와 충돌.)
     android: { allowMixedContent: local, adjustMarginsForEdgeToEdge: 'disable' },
   };
+}
+
+/** apps/<slug>/notification_icon.xml(벡터) 또는 .png — 있으면 경로, 없으면 null. */
+function notificationIconSource(cfg) {
+  for (const ext of ['xml', 'png']) {
+    const p = join(ROOT, 'apps', cfg.slug, `notification_icon.${ext}`);
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
+// config.android 로 켜는 손질(선언한 앱만 바뀐다): 알림 작은 아이콘 · 자동 백업 · 정확한 알람 권한.
+function patchAndroidOptions(buildDir, cfg) {
+  const main = join(buildDir, 'android', 'app', 'src', 'main');
+  const manifest = join(main, 'AndroidManifest.xml');
+  if (!existsSync(manifest)) return;
+
+  const icon = cfg.features.localNotification ? notificationIconSource(cfg) : null;
+  if (icon) {
+    const dir = join(main, 'res', 'drawable');
+    mkdirSync(dir, { recursive: true });
+    for (const ext of ['xml', 'png']) rmSync(join(dir, `${NOTIFICATION_ICON_NAME}.${ext}`), { force: true });
+    copyFileSync(icon, join(dir, `${NOTIFICATION_ICON_NAME}.${icon.endsWith('.xml') ? 'xml' : 'png'}`));
+    log.ok(`android 알림 아이콘: drawable/${NOTIFICATION_ICON_NAME}`);
+  }
+
+  const before = readFileSync(manifest, 'utf8');
+  let xml = before;
+  if (typeof cfg.android?.allowBackup === 'boolean') xml = manifestWithAllowBackup(xml, cfg.android.allowBackup);
+  if (cfg.android?.exactAlarms === false) xml = manifestWithoutPermission(xml, 'android.permission.SCHEDULE_EXACT_ALARM');
+  if (xml !== before) {
+    writeFileSync(manifest, xml);
+    log.ok(`AndroidManifest: ${[
+      typeof cfg.android?.allowBackup === 'boolean' ? `allowBackup=${cfg.android.allowBackup}` : null,
+      cfg.android?.exactAlarms === false ? 'SCHEDULE_EXACT_ALARM 제거' : null,
+    ].filter(Boolean).join(', ')}`);
+  }
 }
 
 function pluginsFor(cfg) {
@@ -2520,6 +2573,7 @@ function main() {
     }
     patchAndroidSigning(buildDir); // 릴리즈 서명(keystore.properties 조건부) — CI 배포용
     patchAndroidSplash(buildDir, cfg); // 안드12+ 스플래시(배경색+가운데 아이콘)
+    patchAndroidOptions(buildDir, cfg); // config.android: 알림 아이콘 · allowBackup · 정확한 알람 권한
   }
   if (existsSync(join(buildDir, 'ios'))) {
     const dst = join(buildDir, 'ios', 'App', 'App', 'public', 'app-config.json');

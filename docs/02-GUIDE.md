@@ -263,6 +263,10 @@ flowchart TB
                 "remoteConfig": false, "project": { "dev": null, "stage": null, "prod": null } },
   "ios": { "teamId": null, "usesNonExemptEncryption": null },  // teamId 는 조직 공통(환경변수로도 해결)
   "android": { "sha256CertFingerprints": [] },        // 앱마다 다름 — Play 앱 서명 시 2개
+  //   (선택) "allowBackup": false            기기 데이터를 Google 자동 백업에 올리지 않는다(기본: 템플릿 값 true 그대로)
+  //   (선택) "exactAlarms": false            SCHEDULE_EXACT_ALARM 권한을 뺀다 — 웹은 scheduleNotification({ exact:false }) 로 예약
+  //   (선택) "notificationIconColor": "#RRGGBB"  로컬 알림 작은 아이콘 색.
+  //          아이콘 자체는 apps/<slug>/notification_icon.xml(벡터) 또는 .png(흰 실루엣)를 두면 자동으로 쓴다
   "legal": { "privacyUrl": "...", "termsUrl": "...", "ageVerifyUrl": "..." },
   "permissions": { "notifications": { "required": false, "purpose": "..." } }
 }

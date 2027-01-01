@@ -223,9 +223,14 @@ export interface AppBridgeSDK {
   getPref(key: string): Promise<unknown>;
   removePref(key: string): Promise<void>;
 
-  /** 로컬 알림 예약(at 미지정 시 즉시). 반환에 알림 id 포함. */
+  /**
+   * 로컬 알림 예약(at 미지정 시 즉시). 반환에 알림 id 포함.
+   * `exact: false` — "그 시각쯤"이면 되는 알림(Android). 기본(정확한 알람)은 Android 12+ 에서 '알람 및 리마인더'
+   * 권한이 없으면 예약할 때 시스템 설정 화면을 띄운다. false 면 띄우지 않고 몇 분 늦을 수 있는 알람으로 건다.
+   * iOS 는 무시한다. 앱 설정 `android.exactAlarms: false`(권한 빼기)와 같이 쓴다. (`1.5.0-beta.9`+)
+   */
   scheduleNotification(opts: {
-    title?: string; body?: string; at?: Date; id?: number; extra?: Record<string, unknown>;
+    title?: string; body?: string; at?: Date; id?: number; extra?: Record<string, unknown>; exact?: boolean;
   }): Promise<{ scheduled: boolean; id?: number; reason?: string }>;
   cancelNotification(id: number): Promise<void>;
 
