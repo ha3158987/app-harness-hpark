@@ -22,7 +22,7 @@ import { LOCALES, resolveLocalized, baseLocaleOf } from './lib/i18n.mjs';
 import { appResourcesFilesAnchor, stripLprojRefs, rewriteKnownRegions } from './lib/pbxproj.mjs';
 import { authSetup, needsOAuthReturnScheme, usesNativeApple } from './lib/auth-setup.mjs';
 import { manifestWithUrlSchemes, plistWithUrlSchemes } from './lib/url-schemes.mjs';
-import { manifestWithAllowBackup, manifestWithoutPermission, NOTIFICATION_ICON_NAME } from './lib/android-manifest.mjs';
+import { manifestWithAllowBackup, manifestWithoutPermission, permissionsToRemove, NOTIFICATION_ICON_NAME } from './lib/android-manifest.mjs';
 import {
   appLinkHosts, appLinkWarnings, hasExplicitAppLinks, wellKnownHosts,
   patchAndroidDeepLinks, patchIosDeepLinks,
@@ -461,7 +461,7 @@ function notificationIconSource(cfg) {
   return null;
 }
 
-// config.android 로 켜는 손질(선언한 앱만 바뀐다): 알림 작은 아이콘 · 자동 백업 · 정확한 알람 권한.
+// config.android 로 켜는 손질(선언한 앱만 바뀐다): 알림 작은 아이콘 · 자동 백업 · 안 쓰는 권한 빼기.
 function patchAndroidOptions(buildDir, cfg) {
   const main = join(buildDir, 'android', 'app', 'src', 'main');
   const manifest = join(main, 'AndroidManifest.xml');
@@ -479,12 +479,13 @@ function patchAndroidOptions(buildDir, cfg) {
   const before = readFileSync(manifest, 'utf8');
   let xml = before;
   if (typeof cfg.android?.allowBackup === 'boolean') xml = manifestWithAllowBackup(xml, cfg.android.allowBackup);
-  if (cfg.android?.exactAlarms === false) xml = manifestWithoutPermission(xml, 'android.permission.SCHEDULE_EXACT_ALARM');
+  const removed = permissionsToRemove(cfg.android);
+  for (const p of removed) xml = manifestWithoutPermission(xml, p);
   if (xml !== before) {
     writeFileSync(manifest, xml);
     log.ok(`AndroidManifest: ${[
       typeof cfg.android?.allowBackup === 'boolean' ? `allowBackup=${cfg.android.allowBackup}` : null,
-      cfg.android?.exactAlarms === false ? 'SCHEDULE_EXACT_ALARM 제거' : null,
+      removed.length ? `권한 제거 ${removed.map((p) => p.replace('android.permission.', '')).join('·')}` : null,
     ].filter(Boolean).join(', ')}`);
   }
 }

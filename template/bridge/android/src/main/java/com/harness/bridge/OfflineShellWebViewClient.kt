@@ -9,6 +9,7 @@ import android.webkit.WebViewClient
 import com.getcapacitor.Bridge
 import com.getcapacitor.BridgeWebViewClient
 import com.getcapacitor.Logger
+import java.io.InputStream
 
 /**
  * 메인 화면이 **네트워크 오류**로 못 뜨면 로컬 오프라인 셸(www/index.html)을 띄운다.
@@ -42,23 +43,64 @@ class OfflineShellWebViewClient(private val bridge: Bridge) : BridgeWebViewClien
     }
 
     /**
-     * 셸 파일은 여기서 직접 앱 자산(assets/public)으로 응답한다.
+     * 로컬 자산 주소(https://localhost/…)는 여기서 직접 앱 자산(assets/public)으로 응답한다.
      * server.url 이 원격이면 Capacitor 로컬 서버는 https://localhost 를 errorPath 와 '정확히 같은' 주소일 때만
      * 로컬로 내주고 나머지는 네트워크로 보낸다 → 셸이 ERR_CONNECTION_REFUSED 로 안 떴다(실측).
-     * errorPath 를 켜면 HTTP 4xx/5xx 갈아 끼우기가 다시 살아나므로, 셸 세 파일만 여기서 처리한다.
+     * errorPath 를 켜면 HTTP 4xx/5xx 갈아 끼우기가 다시 살아나므로 여기서 처리한다.
+     *
+     * 하위 폴더까지 내준다(2027-01-01): 오프라인 폴백이 웹 빌드(web.offlineBundleDir)면 index.html 이
+     * assets/ 아래 JS·CSS 를 부른다. 셸 세 파일만 내주던 때는 그 요청이 네트워크로 나가 실패해 빈 화면이 떴다(에뮬레이터 실측).
+     * 자산에 없는 경로는 그대로 부모에게 넘긴다.
      */
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         val url = request.url
-        val name = url.lastPathSegment
-        if (url.scheme == bridge.scheme && url.host == bridge.host && url.pathSegments.size == 1 && name in SHELL_FILES) {
-            return try {
-                WebResourceResponse(SHELL_FILES[name], "utf-8", bridge.context.assets.open("public/$name"))
-            } catch (e: Exception) {
-                Logger.error(TAG, "셸 자산을 열 수 없다: $name", e)
-                null
+        if (url.scheme == bridge.scheme && url.host == bridge.host) {
+            val segments = url.pathSegments
+            val path = if (segments.isEmpty()) "index.html" else segments.joinToString("/")
+            val mime = MIME_TYPES[path.substringAfterLast('.', "").lowercase()]
+            if (mime != null && segments.none { it == ".." || it.isEmpty() }) {
+                try {
+                    val asset = bridge.context.assets.open("public/$path")
+                    val body = if (mime == "text/html") withCapacitorScript(asset) else asset
+                    return WebResourceResponse(mime, if (mime in TEXT_TYPES) "utf-8" else null, body)
+                } catch (e: java.io.IOException) {
+                    // 자산에 없다 — 아래에서 부모가 처리한다
+                }
             }
         }
         return super.shouldInterceptRequest(view, request)
+    }
+
+    /**
+     * 로컬 HTML 에 Capacitor 네이티브 연결 스크립트를 넣는다.
+     *
+     * 왜 직접 넣나: Capacitor 는 이 스크립트를 "문서 시작 스크립트"로 허용 출처에만 넣는데, server.url 에 경로가 있으면
+     * (예: https://example.github.io/app/) 출처 규칙 묶음이 통째로 거부돼 **원격 출처 하나에만** 들어간다
+     * (로그: "Invalid url, using fallback"). 그러면 https://localhost 로 띄운 오프라인 웹에서는
+     * `"App" plugin is not implemented on android` — 기기 DB·알림·뒤로 버튼이 모두 끊긴다(에뮬레이터 실측).
+     *
+     * Capacitor 가 공개하지 않는 Bridge.getJSInjector() 를 리플렉션으로 부른다. Capacitor 가 이름을 바꾸면
+     * 실패하고, 그때는 스크립트 없이 그대로 내준다(이전 동작) — Capacitor 메이저를 올릴 때 오프라인 실행을 확인할 것.
+     */
+    private val jsInjector: Any? by lazy {
+        try {
+            Bridge::class.java.getDeclaredMethod("getJSInjector").apply { isAccessible = true }.invoke(bridge)
+        } catch (e: Exception) {
+            Logger.error(TAG, "Capacitor 스크립트를 얻지 못했다 — 오프라인 웹에서 네이티브 기능이 꺼진다", e)
+            null
+        }
+    }
+
+    private fun withCapacitorScript(html: InputStream): InputStream {
+        val injector = jsInjector ?: return html
+        return try {
+            val method = injector.javaClass.getDeclaredMethod("getInjectedStream", InputStream::class.java)
+            method.isAccessible = true
+            method.invoke(injector, html) as InputStream
+        } catch (e: Exception) {
+            Logger.error(TAG, "Capacitor 스크립트를 넣지 못했다", e)
+            html
+        }
     }
 
     /** Capacitor 로컬 자산 주소(기본 https://localhost) 의 셸 페이지 */
@@ -67,12 +109,27 @@ class OfflineShellWebViewClient(private val bridge: Bridge) : BridgeWebViewClien
     companion object {
         private const val TAG = "OfflineShell"
 
-        /** 셸이 쓰는 파일(template/src) → MIME */
-        private val SHELL_FILES = mapOf(
-            "index.html" to "text/html",
-            "styles.css" to "text/css",
-            "shell.js" to "application/javascript",
+        /** 로컬 자산으로 내주는 확장자 → MIME. 여기 없는 확장자는 내주지 않는다. */
+        private val MIME_TYPES = mapOf(
+            "html" to "text/html",
+            "css" to "text/css",
+            "js" to "application/javascript",
+            "mjs" to "application/javascript",
+            "json" to "application/json",
+            "svg" to "image/svg+xml",
+            "png" to "image/png",
+            "jpg" to "image/jpeg",
+            "jpeg" to "image/jpeg",
+            "webp" to "image/webp",
+            "gif" to "image/gif",
+            "ico" to "image/x-icon",
+            "woff" to "font/woff",
+            "woff2" to "font/woff2",
+            "ttf" to "font/ttf",
+            "otf" to "font/otf",
+            "wasm" to "application/wasm",
         )
+        private val TEXT_TYPES = setOf("text/html", "text/css", "application/javascript", "application/json", "image/svg+xml")
 
         /**
          * 연결 계열만 셸로 보낸다. WebView 는 Chromium 오류를 WebViewClient.ERROR_* 로 뭉뚱그리는데

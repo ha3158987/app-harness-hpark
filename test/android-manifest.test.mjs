@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { androidOptionProblems, manifestWithAllowBackup, manifestWithoutPermission } from '../scripts/lib/android-manifest.mjs';
+import { androidOptionProblems, manifestWithAllowBackup, manifestWithoutPermission, permissionsToRemove } from '../scripts/lib/android-manifest.mjs';
 
 const MANIFEST = `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -47,4 +47,16 @@ test('검증: 불리언과 #RRGGBB 만 받는다', () => {
   assert.equal(androidOptionProblems({ allowBackup: 'false' }).length, 1);
   assert.equal(androidOptionProblems({ exactAlarms: 0 }).length, 1);
   assert.equal(androidOptionProblems({ notificationIconColor: 'coral' }).length, 1);
+});
+
+test('뺄 권한: exactAlarms:false 와 removePermissions 를 합치고 겹치면 한 번만', () => {
+  assert.deepEqual(permissionsToRemove({}), []);
+  assert.deepEqual(permissionsToRemove({ exactAlarms: true }), []);
+  assert.deepEqual(
+    permissionsToRemove({ exactAlarms: false, removePermissions: [EXACT, 'android.permission.USE_BIOMETRIC'] }),
+    [EXACT, 'android.permission.USE_BIOMETRIC'],
+  );
+  assert.equal(androidOptionProblems({ removePermissions: 'android.permission.CAMERA' }).length, 1);
+  assert.equal(androidOptionProblems({ removePermissions: ['CAMERA'] }).length, 1);
+  assert.deepEqual(androidOptionProblems({ removePermissions: ['android.permission.CAMERA'] }), []);
 });
